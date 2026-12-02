@@ -82,6 +82,20 @@ export const fixedItemSchema = z.object({
     .transform((v) =>
       v === undefined ? undefined : v === "on" || v === "true",
     ),
+  /** A checkbox: "on" when the user shares the bill. Left out keeps what it was. */
+  isSplit: z
+    .string()
+    .optional()
+    .transform((v) =>
+      v === undefined ? undefined : v === "on" || v === "true",
+    ),
+  /** Who pays the other share, e.g. "Becca". */
+  splitWith: z
+    .string()
+    .trim()
+    .max(120, "Keep the name shorter")
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v || null)),
   /** Comma-separated names the charge shows up under, e.g. "Google Play, Google One". */
   matchKeywords: z
     .string()

@@ -1,7 +1,8 @@
 import "server-only";
 import { cache } from "react";
 import { currentUserIdOrThrow, requireUserId } from "@/dal/auth";
-import { NotFoundError } from "@/dal/errors";
+import { ConflictError, NotFoundError } from "@/dal/errors";
+import { selectFixedItem } from "@/db/fixed-items";
 import {
   approvePendingIncome,
   deletePendingIncome,
@@ -23,9 +24,24 @@ export const getPendingIncome = cache(async () => {
 
 const GONE = "That item was already handled. Refresh to see what's left.";
 
-export async function approveIncome(id: string) {
+/**
+ * Saves the item as take-home, or, with `splitBillId`, as someone's share of
+ * that split bill, which lowers the bill instead.
+ */
+export async function approveIncome(id: string, splitBillId?: string | null) {
   const userId = await currentUserIdOrThrow();
-  if (!(await approvePendingIncome(userId, id))) {
+  let series: string | null = null;
+  if (splitBillId) {
+    const bill = await selectFixedItem(userId, splitBillId);
+    if (!bill) throw new NotFoundError("That bill no longer exists.");
+    if (!bill.isSplit) {
+      throw new ConflictError(
+        `${bill.name} isn't split. Turn on splitting for it on the Fixed bills page first.`,
+      );
+    }
+    series = bill.seriesId ?? bill.id;
+  }
+  if (!(await approvePendingIncome(userId, id, series))) {
     throw new NotFoundError(GONE);
   }
 }

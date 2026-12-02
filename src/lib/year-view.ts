@@ -72,10 +72,11 @@ function categorySums(
   months: string[],
   fixed: FixedItem[],
   expenses: Expense[],
+  income: IncomeEntry[],
 ) {
   const map = new Map<string, number>();
   for (const month of months) {
-    for (const c of categoryTotals(month, fixed, expenses)) {
+    for (const c of categoryTotals(month, fixed, expenses, income)) {
       map.set(c.category, (map.get(c.category) ?? 0) + c.totalCents);
     }
   }
@@ -101,8 +102,8 @@ export function buildYearReport(
     totalsFor(m, fixed, income, expenses),
   );
 
-  const current = categorySums(names, fixed, expenses);
-  const before = categorySums(previousNames, fixed, expenses);
+  const current = categorySums(names, fixed, expenses, income);
+  const before = categorySums(previousNames, fixed, expenses, income);
   const categories = [...new Set([...current.keys(), ...before.keys()])]
     .map((category) => ({
       category,

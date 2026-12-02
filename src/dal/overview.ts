@@ -85,7 +85,7 @@ export async function buildMonthOverview(
     history,
     leftover,
     rollingIncomeCents,
-    categories: categoryTotals(month, fixed, expenses),
+    categories: categoryTotals(month, fixed, expenses, income),
     fixedItems: fixed.filter((f) => isActive(f, month)),
     income: income.filter((i) => i.month === month),
     expenses: expenses.filter((e) => e.month === month),

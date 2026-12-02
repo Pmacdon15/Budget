@@ -174,6 +174,7 @@ describe("FixedItemDialog", () => {
         dueDay: "1",
         category: "Housing",
         isEstimate: "off",
+        isSplit: "off",
         matchKeywords: "",
       }),
     );
@@ -205,6 +206,25 @@ describe("FixedItemDialog", () => {
     );
   });
 
+  it("asks who the bill is split with, once it's ticked", async () => {
+    renderWithQuery(<FixedItemDialog month="2026-10" trigger={trigger} />);
+    const { user, dialog } = await open();
+    await user.type(within(dialog).getByLabelText("Name"), "Rent");
+    await user.type(within(dialog).getByLabelText("Amount / month"), "2000");
+    expect(within(dialog).queryByLabelText(/Split with/)).toBeNull();
+    await user.click(
+      within(dialog).getByLabelText("I split this bill with someone"),
+    );
+    await user.type(within(dialog).getByLabelText(/Split with/), "Becca");
+    await user.click(within(dialog).getByRole("button", { name: "Add bill" }));
+
+    await waitFor(() =>
+      expect(fixedActions.createFixedItem).toHaveBeenCalledWith(
+        expect.objectContaining({ isSplit: "on", splitWith: "Becca" }),
+      ),
+    );
+  });
+
   it("explains that edits apply from this month on", async () => {
     const item = fixedItem({ dueDay: null, amountCents: 6_000 });
     renderWithQuery(
@@ -229,6 +249,7 @@ describe("FixedItemDialog", () => {
         dueDay: "",
         category: "Housing",
         isEstimate: "off",
+        isSplit: "off",
         matchKeywords: "",
       }),
     );

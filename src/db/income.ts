@@ -34,6 +34,7 @@ const toIncomeEntry = (r: Row): IncomeEntry => ({
         imagePathname: r.image_pathname,
       })
     : null,
+  splitBillId: r.split_bill_id ?? null,
 });
 
 export async function selectIncomeBetween(
@@ -46,7 +47,7 @@ export async function selectIncomeBetween(
   cacheLife("minutes");
   const rows = await db()`
     select i.id, i.month, i.label, i.amount_cents, i.received_on, i.payer,
-           r.id as receipt_id, r.file_kind, r.image_pathname
+           i.split_bill_id, r.id as receipt_id, r.file_kind, r.image_pathname
     from income i
     left join receipts r on r.id = i.receipt_id and r.user_id = i.user_id
     where i.user_id = ${userId} and i.month between ${from} and ${to}
@@ -66,7 +67,8 @@ export async function selectIncomeReceivedBetween(
 ): Promise<(IncomeEntry & { accountId: string | null })[]> {
   const rows = await db()`
     select i.id, i.month, i.label, i.amount_cents, i.received_on, i.payer,
-           i.account_id, r.id as receipt_id, r.file_kind, r.image_pathname
+           i.account_id, i.split_bill_id, r.id as receipt_id, r.file_kind,
+           r.image_pathname
     from income i
     left join receipts r on r.id = i.receipt_id and r.user_id = i.user_id
     where i.user_id = ${userId}

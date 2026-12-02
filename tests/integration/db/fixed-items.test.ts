@@ -36,6 +36,8 @@ describe("db/fixed-items", () => {
       matchKeywords: [],
       // A new bill starts its own series.
       seriesId: item.id,
+      isSplit: false,
+      splitWith: null,
     });
   });
 

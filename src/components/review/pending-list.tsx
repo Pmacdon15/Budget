@@ -7,6 +7,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { getAccounts, getPendingAccounts } from "@/dal/accounts";
+import { getFixedItems } from "@/dal/fixed-items";
 import { getPendingExpenses } from "@/dal/pending-expenses";
 import { getPendingIncome } from "@/dal/pending-income";
 import {
@@ -20,6 +21,8 @@ import { CASH, needsAccountChoice } from "@/lib/expense-accounts";
 import { formatMoney } from "@/lib/money";
 import type { PendingExpense } from "@/lib/pending-expenses";
 import type { PendingIncome } from "@/lib/pending-income";
+import { splitBillsIn, suggestSplitBill } from "@/lib/split-bills";
+import type { FixedItem } from "@/lib/types";
 import { PendingAccountActions } from "./pending-account-actions";
 import { PendingActions } from "./pending-actions";
 import { PendingIncomeActions } from "./pending-income-actions";
@@ -39,11 +42,12 @@ const day = (date: string) => dateLabel.format(new Date(`${date}T00:00:00Z`));
  */
 export async function PendingList({ month }: { month: Promise<string> }) {
   await month;
-  const [items, accounts, income, existing] = await Promise.all([
+  const [items, accounts, income, existing, fixed] = await Promise.all([
     getPendingExpenses(),
     getPendingAccounts(),
     getPendingIncome(),
     getAccounts(),
+    getFixedItems(),
   ]);
   // With several accounts, each expense must say which one paid.
   const askAccount = needsAccountChoice(existing);
@@ -70,7 +74,7 @@ export async function PendingList({ month }: { month: Promise<string> }) {
         <PendingAccountRow key={account.id} item={account} />
       ))}
       {income.map((item) => (
-        <PendingIncomeRow key={item.id} item={item} />
+        <PendingIncomeRow key={item.id} item={item} fixed={fixed} />
       ))}
       {items.map((item) => (
         <PendingRow key={item.id} item={item} askAccount={askAccount} />
@@ -155,8 +159,20 @@ function PendingRow({
   );
 }
 
-/** Money the user received (an e-Transfer, a deposit), to add to take-home. */
-function PendingIncomeRow({ item }: { item: PendingIncome }) {
+/**
+ * Money the user received (an e-Transfer, a deposit), to add to take-home, or
+ * to mark as someone's share of a split bill (rent with a roommate).
+ */
+function PendingIncomeRow({
+  item,
+  fixed,
+}: {
+  item: PendingIncome;
+  fixed: FixedItem[];
+}) {
+  const splitBills = splitBillsIn(fixed, item.receivedOn.slice(0, 7));
+  const suggested = suggestSplitBill(splitBills, item.payer, item.label);
+  const suggestedName = splitBills.find((b) => b.id === suggested)?.name;
   return (
     <Card size="sm">
       <CardContent className="flex flex-wrap items-center justify-between gap-3">
@@ -164,6 +180,9 @@ function PendingIncomeRow({ item }: { item: PendingIncome }) {
           <p className="flex flex-wrap items-center gap-2 font-medium">
             <span className="truncate">{item.label}</span>
             <Badge variant="secondary">Income</Badge>
+            {suggestedName ? (
+              <Badge variant="outline">Looks like {suggestedName} split</Badge>
+            ) : null}
             {item.possibleDuplicate ? (
               <Badge variant="outline">Possible duplicate</Badge>
             ) : null}
@@ -196,7 +215,11 @@ function PendingIncomeRow({ item }: { item: PendingIncome }) {
           <p className="font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
             +{formatMoney(item.amountCents)}
           </p>
-          <PendingIncomeActions item={item} />
+          <PendingIncomeActions
+            item={item}
+            splitBills={splitBills}
+            suggestedBillId={suggested}
+          />
         </div>
       </CardContent>
     </Card>
