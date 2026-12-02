@@ -3,9 +3,16 @@ import {
   approvePendingIncome,
   rejectPendingIncome,
 } from "@/actions/pending-income";
+import {
+  createRecurringIncome,
+  recordRecurringIncome,
+  skipRecurringIncome,
+} from "@/actions/recurring-income";
 import { deleteIncomeWithUndo, undoDelete } from "@/actions/undo";
 import { getBankBalance } from "@/dal/bank-balance";
+import { getPendingIncome } from "@/dal/pending-income";
 import { getReceiptFile } from "@/dal/receipt-files";
+import { getRecurringIncomeForMonth } from "@/dal/recurring-income";
 import { insertAccount, selectAccounts } from "@/db/accounts";
 import { selectIncomeBetween } from "@/db/income";
 import { selectPendingIncomeList } from "@/db/pending-income";
@@ -375,6 +382,121 @@ describe("approving income", () => {
       "2026-10",
     );
     expect(restored?.receiptId).toBe(entry?.receiptId);
+  });
+});
+
+describe("a deposit that is a repeating paycheque", () => {
+  const alpinePay = {
+    amount: 1639.73,
+    date: "2026-11-30",
+    payer: "Alpine Gases",
+    label: "Alpine Gases pay",
+    receipt: {
+      merchant: "Alpine Gases",
+      total: 1639.73,
+      pdf_base64: PDF_BASE64,
+      email: {
+        message_id: "<stub-2026-11-30@alpinegases.com>",
+        subject: "Pay stub",
+        from: "payroll@alpinegases.com",
+        date: "2026-11-30",
+      },
+    },
+  };
+
+  async function startAlpine() {
+    await syncBankBalance(A, { balance: 0 });
+    expect(
+      await createRecurringIncome({
+        label: "Alpine Gasses",
+        amount: "1639.73",
+        month: "2026-11",
+      }),
+    ).toEqual({ ok: true });
+    const [item] = await getRecurringIncomeForMonth("2026-11");
+    if (!item) throw new Error("no repeating paycheque");
+    return item;
+  }
+
+  const november = () => selectIncomeBetween("user_a", "2026-11", "2026-11");
+
+  it("counts as that paycheque for its month when approved", async () => {
+    const alpine = await startAlpine();
+    await skipRecurringIncome({ recurringId: alpine.id, month: "2026-11" });
+    const added = await addIncome(A, alpinePay);
+    expect(added.summary).toContain('repeating paycheque "Alpine Gasses"');
+    expect(added.data.matches_repeating).toEqual({
+      label: "Alpine Gasses",
+      fills_in_hand_added: false,
+    });
+    const [pending] = await getPendingIncome();
+    expect(pending?.recurringMatch).toEqual({
+      label: "Alpine Gasses",
+      fillsIn: false,
+    });
+
+    expect((await approvePendingIncome(String(added.data.id))).ok).toBe(true);
+    expect(await november()).toHaveLength(1);
+    expect(
+      (await getRecurringIncomeForMonth("2026-11")).map((i) => i.status),
+    ).toEqual([{ state: "added", amountCents: 163_973 }]);
+  });
+
+  it("fills in the paycheque added by hand instead of counting it twice", async () => {
+    const alpine = await startAlpine();
+    expect(
+      await recordRecurringIncome({
+        recurringId: alpine.id,
+        month: "2026-11",
+        amount: "1639.73",
+        receivedOn: "",
+      }),
+    ).toEqual({ ok: true });
+
+    const added = await addIncome(A, { ...alpinePay, amount: 1650.12 });
+    expect(added.data.matches_repeating).toEqual({
+      label: "Alpine Gasses",
+      fills_in_hand_added: true,
+    });
+    expect((await approvePendingIncome(String(added.data.id))).ok).toBe(true);
+
+    const entries = await november();
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      label: "Alpine Gasses",
+      payer: "Alpine Gases",
+      amountCents: 165_012,
+      receivedOn: "2026-11-30",
+      receiptKind: "pdf",
+    });
+    const [primary] = await selectAccounts("user_a");
+    const [row] = await rows(
+      `select account_id from income where id = '${entries[0]?.id}'`,
+    );
+    expect(row?.account_id).toBe(primary?.id);
+  });
+
+  it("leaves a paycheque a deposit already filled alone", async () => {
+    await startAlpine();
+    const first = await addIncome(A, alpinePay);
+    await approvePendingIncome(String(first.data.id));
+    const second = await addIncome(A, {
+      ...alpinePay,
+      date: "2026-11-29",
+      receipt: undefined,
+    });
+    expect(second.data.matches_repeating).toBeNull();
+    await approvePendingIncome(String(second.data.id));
+    expect(await november()).toHaveLength(2);
+  });
+
+  it("doesn't touch an unrelated deposit", async () => {
+    await startAlpine();
+    const id = await pendingIdOf(await addIncome(A, payment));
+    await approvePendingIncome(id);
+    expect(
+      (await getRecurringIncomeForMonth("2026-11")).map((i) => i.status),
+    ).toEqual([{ state: "expected" }]);
   });
 });
 

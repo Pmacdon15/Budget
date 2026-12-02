@@ -35,6 +35,11 @@ export type PendingIncome = {
   possibleDuplicate: boolean;
   hasReceipt: boolean;
   receiptKind: ReceiptKind | null;
+  /**
+   * The repeating paycheque approving it counts as, and whether it fills in
+   * the entry added by hand for it this month.
+   */
+  recurringMatch?: { label: string; fillsIn: boolean } | null;
 };
 
 /** Income already recorded (or waiting for review) that looks like a new one. */
