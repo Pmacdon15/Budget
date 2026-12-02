@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dismissTakeHomeNudge } from "@/actions/take-home-nudge";
 import ExpensesPage from "@/app/(app)/expenses/page";
 import FixedPage from "@/app/(app)/fixed/page";
 import IncomePage from "@/app/(app)/income/page";
@@ -113,6 +114,18 @@ describe("Overview page", () => {
     expect(text).toContain("No take-home recorded for November 2026");
     expect(text).toContain("Last time it was $3,000.00 from “Paycheque”");
     expect(text).toContain("No spending logged");
+  });
+
+  it("hides the take-home nudge for a month once dismissed", async () => {
+    await seedMonth();
+    await dismissTakeHomeNudge("2026-11");
+    expect(await render(OverviewPage, "2026-11")).not.toContain(
+      "No take-home recorded",
+    );
+    // Other months still ask.
+    expect(await render(OverviewPage, "2026-12")).toContain(
+      "No take-home recorded for December 2026",
+    );
   });
 
   it("shows only the signed-in user's money", async () => {

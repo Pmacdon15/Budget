@@ -6,9 +6,12 @@ import {
   TrendingDown,
   TrendingUp,
   Wallet,
+  X,
 } from "lucide-react";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { Suspense } from "react";
+import { dismissTakeHomeNudge } from "@/actions/take-home-nudge";
 import { BankBalanceCard } from "@/components/bank-balance/bank-balance-card";
 import { CategoryBudgetsCard } from "@/components/budgets/category-budgets-card";
 import { HistoryChart } from "@/components/charts/history-chart";
@@ -48,6 +51,7 @@ import { categoryColor, categoryLabel } from "@/lib/categories";
 import { formatMoney, formatPercent } from "@/lib/money";
 import { monthLabel } from "@/lib/month";
 import { monthFrom, type SearchParams } from "@/lib/search-params";
+import { takeHomeNudgeCookie } from "@/lib/take-home-nudge";
 import { cn } from "@/lib/utils";
 
 /*
@@ -321,6 +325,7 @@ async function GettingStarted({ month }: MonthProp) {
   }
 
   if (current.incomeCents > 0) return null;
+  if ((await cookies()).has(takeHomeNudgeCookie(m))) return null;
 
   const suggestion = suggestionFrom(latest);
   return (
@@ -332,12 +337,23 @@ async function GettingStarted({ month }: MonthProp) {
             ? `Last time it was ${formatMoney(suggestion.amountCents)} from “${suggestion.label}”. Add this month's amount so your numbers are right.`
             : "Add what landed in your account this month so your numbers are right."}
         </CardDescription>
-        <CardAction>
+        <CardAction className="flex items-center gap-1">
           <IncomeDialog
             month={m}
             suggestion={suggestion}
             trigger={<Button size="sm">Add take-home</Button>}
           />
+          <form action={dismissTakeHomeNudge.bind(null, m)}>
+            <Button
+              type="submit"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Dismiss for ${monthLabel(m)}`}
+              title="Dismiss"
+            >
+              <X />
+            </Button>
+          </form>
         </CardAction>
       </CardHeader>
     </Card>

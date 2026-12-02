@@ -54,6 +54,14 @@ vi.mock("next/server", async (importOriginal) => ({
   connection: vi.fn(async () => {}),
 }));
 vi.mock("next/link", async () => import("../stubs/next-link"));
+// `cookies()` throws outside a request; tests share one jar, cleared per test.
+vi.mock("next/headers", async (importOriginal) => {
+  const { cookieJar } = await import("../helpers/cookies");
+  return {
+    ...(await importOriginal<typeof import("next/headers")>()),
+    cookies: vi.fn(async () => cookieJar),
+  };
+});
 
 beforeAll(async () => {
   await startTestDb();
@@ -61,6 +69,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await resetTestDb();
+  (await import("../helpers/cookies")).cookieJar.clear();
   signInAs("user_a");
   clerkOAuth.reset();
 });
