@@ -42,6 +42,8 @@ import { Progress } from "@/components/ui/progress";
 import { UpcomingBillsCard } from "@/components/upcoming-bills-card";
 import { getLatestIncome } from "@/dal/income";
 import { getMonthOverview } from "@/dal/overview";
+import { getRecurringIncomeForMonth } from "@/dal/recurring-income";
+import { billsIncomeBase } from "@/lib/bills-share";
 import { categoryColor, categoryLabel } from "@/lib/categories";
 import { formatMoney, formatPercent } from "@/lib/money";
 import { monthLabel } from "@/lib/month";
@@ -371,14 +373,68 @@ async function TakeHomeStat({ month }: MonthProp) {
 }
 
 async function FixedStat({ month }: MonthProp) {
-  const { month: m, current, fixedItems } = await overviewFor(month);
+  const [
+    { month: m, thisMonth, current, fixedItems, rollingIncomeCents },
+    recurring,
+  ] = await Promise.all([
+    overviewFor(month),
+    month.then(getRecurringIncomeForMonth),
+  ]);
+  const billCount = `${fixedItems.length} recurring ${fixedItems.length === 1 ? "bill" : "bills"}`;
+  const income = billsIncomeBase({
+    month: m,
+    thisMonth,
+    incomeCents: current.incomeCents,
+    rollingIncomeCents,
+    recurringPendingCents:
+      recurring.length > 0
+        ? recurring
+            .filter((r) => r.status.state === "expected")
+            .reduce((total, r) => total + r.amountCents, 0)
+        : null,
+  });
+  if (!income) {
+    return (
+      <StatCard
+        label="Fixed bills"
+        icon={CalendarRange}
+        href={`/fixed?month=${m}`}
+        value={formatMoney(current.fixedCents)}
+        hint={billCount}
+      />
+    );
+  }
+
+  // The split: how much of the month's take-home the bills take.
+  const share = current.fixedCents / income.cents;
+  const incomeLabel =
+    income.kind === "actual" ? "take-home" : "expected take-home";
   return (
     <StatCard
       label="Fixed bills"
       icon={CalendarRange}
       href={`/fixed?month=${m}`}
       value={formatMoney(current.fixedCents)}
-      hint={`${fixedItems.length} recurring ${fixedItems.length === 1 ? "bill" : "bills"}`}
+      hint={
+        <div className="grid gap-1.5">
+          <Progress
+            value={Math.min(share * 100, 100)}
+            aria-label={`Fixed bills are ${formatPercent(share)} of ${incomeLabel}`}
+            className={cn(
+              share > 1 && "[&_[data-slot=progress-indicator]]:bg-rose-500",
+              share > 0.5 &&
+                share <= 1 &&
+                "[&_[data-slot=progress-indicator]]:bg-amber-500",
+            )}
+          />
+          <span>
+            {formatPercent(Math.min(share, 9.99))} of{" "}
+            {income.kind === "actual" ? "" : "expected "}
+            <span className="tabular-nums">{formatMoney(income.cents)}</span>
+          </span>
+          <span>{billCount}</span>
+        </div>
+      }
     />
   );
 }
