@@ -1,6 +1,9 @@
 import "server-only";
 import { db, type Row } from "@/db/client";
-import type { RecurringIncome } from "@/lib/recurring-income";
+import type {
+  RecurringCandidate,
+  RecurringIncome,
+} from "@/lib/recurring-income";
 
 /** Raw SQL for repeating take-home. Callers (the DAL) handle auth and rules. */
 
@@ -164,4 +167,33 @@ export async function deleteSkip(userId: string, id: string, month: string) {
     delete from recurring_income_skips
     where recurring_id = ${id} and month = ${month} and user_id = ${userId}
   `;
+}
+
+/**
+ * Repeating paycheques active in `month`, each with the take-home entry
+ * already added for it that month: what a deposit in that month may match.
+ */
+export async function selectRecurringCandidates(
+  userId: string,
+  month: string,
+): Promise<RecurringCandidate[]> {
+  const rows = await db()`
+    select r.id, r.label, r.amount_cents, i.id as income_id,
+           (i.account_id is null and i.receipt_id is null) as placeholder
+    from recurring_income r
+    left join income i
+      on i.recurring_id = r.id and i.month = ${month} and i.user_id = r.user_id
+    where r.user_id = ${userId}
+      and r.start_month <= ${month}
+      and (r.end_month is null or r.end_month >= ${month})
+    order by r.created_at asc
+  `;
+  return rows.map((r) => ({
+    id: String(r.id),
+    label: String(r.label),
+    amountCents: Number(r.amount_cents),
+    added: r.income_id
+      ? { incomeId: String(r.income_id), placeholder: Boolean(r.placeholder) }
+      : null,
+  }));
 }

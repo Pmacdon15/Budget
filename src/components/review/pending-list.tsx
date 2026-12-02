@@ -188,6 +188,12 @@ function PendingIncomeRow({
             {suggestedName ? (
               <Badge variant="outline">Looks like {suggestedName} split</Badge>
             ) : null}
+            {item.recurringMatch ? (
+              <Badge variant="outline">
+                {item.recurringMatch.fillsIn ? "Fills in" : "Matches"}{" "}
+                {item.recurringMatch.label}
+              </Badge>
+            ) : null}
             {item.possibleDuplicate ? (
               <Badge variant="outline">Possible duplicate</Badge>
             ) : null}

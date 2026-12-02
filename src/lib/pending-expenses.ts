@@ -426,12 +426,22 @@ export const attachReceiptInputSchema = receiptInputSchema
     month: yearMonth
       .optional()
       .describe("With fixed_bill_id: the month that was paid, YYYY-MM."),
+    income_id: z
+      .uuid()
+      .optional()
+      .describe(
+        "A take-home entry's id, from list_income: the deposit's email or pay stub.",
+      ),
   })
   .refine(
     (value) =>
-      [value.expense_id, value.pending_id, value.fixed_bill_id].filter(Boolean)
-        .length === 1,
-    "Give exactly one of expense_id, pending_id or fixed_bill_id",
+      [
+        value.expense_id,
+        value.pending_id,
+        value.fixed_bill_id,
+        value.income_id,
+      ].filter(Boolean).length === 1,
+    "Give exactly one of expense_id, pending_id, fixed_bill_id or income_id",
   )
   .refine(
     (value) => !value.fixed_bill_id || Boolean(value.month),

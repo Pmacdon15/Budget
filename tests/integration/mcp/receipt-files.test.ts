@@ -475,6 +475,75 @@ describe("attach_receipt", () => {
     ).toMatchObject({ kind: "email" });
   });
 
+  it("attaches to a take-home entry that only had receipt details", async () => {
+    const [receipt] = await rows(
+      `insert into receipts (user_id, merchant, total_cents)
+       values ('user_a', 'Alpine Gases', 163973) returning id`,
+    );
+    const [income] = await rows(
+      `insert into income (user_id, month, label, amount_cents, received_on, receipt_id)
+       values ('user_a', '2026-11', 'Alpine Gases pay', 163973, '2026-11-30', '${receipt?.id}')
+       returning id`,
+    );
+    const target = {
+      income_id: String(income?.id),
+      merchant: "Alpine Gases",
+      total: 1639.73,
+      pdf_base64: PDF_BASE64,
+      pdf_filename: "Pay stub.pdf",
+      email,
+    };
+
+    expect((await attachReceipt(B, target)).isError).toBe(true);
+    expect(putReceiptFile).not.toHaveBeenCalled();
+
+    const first = await attachReceipt(A, target);
+    expect(first.data).toMatchObject({
+      kind: "income",
+      status: "attached",
+      receipt_kind: "pdf",
+      has_file: true,
+    });
+    expect(
+      await rows(
+        "select i.receipt_id = r.id as linked, r.file_kind from income i join receipts r on r.id = i.receipt_id",
+      ),
+    ).toEqual([{ linked: true, file_kind: "pdf" }]);
+    expect(await rows("select id from receipts")).toHaveLength(1);
+
+    expect((await attachReceipt(A, target)).data).toMatchObject({
+      status: "already_attached",
+    });
+    expect(putReceiptFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("makes a receipt for a take-home entry that had none", async () => {
+    const [income] = await rows(
+      `insert into income (user_id, month, label, amount_cents)
+       values ('user_a', '2026-11', 'Paycheque', 81279) returning id`,
+    );
+    const result = await attachReceipt(A, {
+      income_id: String(income?.id),
+      email: emailBody,
+    });
+    expect(result.data).toMatchObject({
+      kind: "income",
+      receipt_kind: "email",
+    });
+    expect(
+      await rows("select receipt_id is not null as has from income"),
+    ).toEqual([{ has: true }]);
+  });
+
+  it("says when there's no such take-home entry", async () => {
+    const result = await attachReceipt(A, {
+      income_id: "00000000-0000-4000-8000-000000000000",
+      email: emailBody,
+    });
+    expect(result.isError).toBe(true);
+    expect(result.summary).toContain("list_income");
+  });
+
   it("can't attach to another user's expense, pending item or bill", async () => {
     const id = await savedExpense();
     const { data } = await addExpense(A, { ...order, date: "2026-10-21" });

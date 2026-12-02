@@ -212,6 +212,7 @@ export async function approvePendingIncome(
   userId: string,
   id: string,
   splitBillSeriesId: string | null = null,
+  recurringId: string | null = null,
 ): Promise<{ incomeId: string } | null> {
   const rows = await db()`
     with taken as (
@@ -248,18 +249,109 @@ export async function approvePendingIncome(
       where receipt is not null
       returning id
     ),
+    unskipped as (
+      delete from recurring_income_skips s
+      using taken t
+      where ${recurringId}::uuid is not null
+        and s.recurring_id = ${recurringId}::uuid
+        and s.month = t.month and s.user_id = ${userId}
+    ),
     saved as (
       insert into income (user_id, month, label, amount_cents, received_on,
                           receipt_id, account_id, payer, source,
-                          split_bill_id)
-      select user_id, month, label, amount_cents, received_on,
+                          split_bill_id, recurring_id)
+      select t.user_id, t.month, t.label, t.amount_cents, t.received_on,
              (select id from saved_receipt limit 1),
              (select id from target_account),
-             payer, source, ${splitBillSeriesId}::uuid
-      from taken
+             t.payer, t.source, ${splitBillSeriesId}::uuid,
+             -- Linked only while that paycheque has no entry this month.
+             case when not exists (
+               select 1 from income i
+               where i.user_id = t.user_id and i.month = t.month
+                 and i.recurring_id = ${recurringId}::uuid
+             ) then ${recurringId}::uuid end
+      from taken t
       returning id
     )
     select id from saved
+  `;
+  const [row] = rows;
+  return row ? { incomeId: String(row.id) } : null;
+}
+
+/**
+ * Approves the item by filling in the take-home entry `incomeId`, which the
+ * user added by hand for a repeating paycheque (no account, no receipt): it
+ * takes the deposit's amount, day, account, payer and receipt, so the pay
+ * counts once. `created_at` moves to now, as a new entry's would, so the
+ * deposit reaches its account's balance. Null, changing nothing, when the
+ * item or that entry no longer qualifies.
+ */
+export async function approvePendingIncomeInto(
+  userId: string,
+  id: string,
+  incomeId: string,
+): Promise<{ incomeId: string } | null> {
+  const rows = await db()`
+    with target as (
+      select id from income
+      where id = ${incomeId} and user_id = ${userId}
+        and recurring_id is not null
+        and account_id is null and receipt_id is null
+    ),
+    taken as (
+      delete from pending_income
+      where id = ${id} and user_id = ${userId}
+        and exists (select 1 from target)
+      returning user_id, received_on, to_char(received_on, 'YYYY-MM') as month,
+                payer, amount_cents, account_id, source, receipt
+    ),
+    target_account as (
+      select a.id
+      from taken t
+      join accounts a
+        on a.user_id = t.user_id
+       and (a.id = t.account_id or (t.account_id is null and a.is_primary))
+      limit 1
+    ),
+    saved_receipt as (
+      insert into receipts (user_id, merchant, purchased_on, subtotal_cents,
+                            tax_cents, total_cents, raw_text, image_pathname,
+                            file_pathname, file_kind, file_name, file_bytes,
+                            email_subject, email_from, email_date,
+                            email_message_id, content_hash, currency)
+      select user_id, coalesce(receipt->>'merchant', payer),
+             (receipt->>'purchased_on')::date,
+             (receipt->>'subtotal_cents')::int, (receipt->>'tax_cents')::int,
+             (receipt->>'total_cents')::int, receipt->>'raw_text',
+             receipt->>'image_pathname', receipt->>'file_pathname',
+             receipt->>'file_kind', receipt->>'file_name',
+             (receipt->>'file_bytes')::int, receipt->>'email_subject',
+             receipt->>'email_from', receipt->>'email_date',
+             receipt->>'email_message_id', receipt->>'content_hash',
+             receipt->>'currency'
+      from taken
+      where receipt is not null
+      returning id
+    ),
+    unskipped as (
+      delete from recurring_income_skips s
+      using income i, taken t
+      where i.id = ${incomeId} and s.recurring_id = i.recurring_id
+        and s.month = t.month and s.user_id = ${userId}
+    ),
+    filled as (
+      update income i
+      set amount_cents = t.amount_cents, received_on = t.received_on,
+          month = t.month, payer = t.payer, source = t.source,
+          receipt_id = (select id from saved_receipt limit 1),
+          account_id = (select id from target_account),
+          created_at = now()
+      from taken t
+      where i.id = ${incomeId} and i.user_id = ${userId}
+      returning i.id
+    )
+    select id from filled
   `;
   const [row] = rows;
   return row ? { incomeId: String(row.id) } : null;

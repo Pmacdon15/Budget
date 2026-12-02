@@ -90,3 +90,109 @@ export function expectedTakeHomeCents(
     .reduce((total, item) => total + item.amountCents, 0);
   return incomeCents + pending;
 }
+
+/** A repeating paycheque a deposit could be, in the deposit's month. */
+export type RecurringCandidate = {
+  id: string;
+  label: string;
+  amountCents: number;
+  /**
+   * The take-home entry already added for it that month, if any.
+   * `placeholder` is true when that entry was added by hand from the
+   * Repeating card (no account, no receipt), so a real deposit can fill it in.
+   */
+  added: { incomeId: string; placeholder: boolean } | null;
+};
+
+/** What approving a deposit does with the repeating paycheque it matches. */
+export type RecurringMatch = {
+  recurringId: string;
+  label: string;
+  /** The hand-added entry to fill in, or null to add the paycheque now. */
+  mergeIntoIncomeId: string | null;
+};
+
+/** Words that say "pay" but not whose: they never decide a match alone. */
+const GENERIC = new Set([
+  "pay",
+  "paid",
+  "payment",
+  "paycheck",
+  "paycheque",
+  "payroll",
+  "deposit",
+  "direct",
+  "salary",
+  "wages",
+  "income",
+  "inc",
+  "ltd",
+  "ltee",
+  "llc",
+  "corp",
+  "co",
+  "the",
+]);
+
+const nameWords = (text: string) =>
+  text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length >= 3 && !GENERIC.has(w));
+
+/**
+ * Two names share a word, allowing a small spelling slip: words of 4 or more
+ * letters that start the same 4 letters and differ in length by at most 2
+ * ("Gases" and "Gasses", "Alpine" and "Alpine").
+ */
+function sharesName(a: string, b: string): boolean {
+  const left = nameWords(a);
+  const right = nameWords(b);
+  return left.some((x) =>
+    right.some(
+      (y) =>
+        x === y ||
+        (x.length >= 4 &&
+          y.length >= 4 &&
+          x.slice(0, 4) === y.slice(0, 4) &&
+          Math.abs(x.length - y.length) <= 2),
+    ),
+  );
+}
+
+/** Net pay moves a little month to month: within 25% still counts as the same cheque. */
+const closeAmount = (expected: number, actual: number) =>
+  Math.abs(expected - actual) <= Math.round(expected * 0.25);
+
+/**
+ * The repeating paycheque a deposit is, like a fixed bill matched by its
+ * payment. A paycheque whose name the deposit's payer or label shares, at an
+ * amount within 25%, matches; failing that, one at exactly the same amount
+ * does. Only one may match. One already added that month by a real deposit
+ * (not by hand) is left alone, so a second deposit never overwrites it.
+ */
+export function matchRecurringIncome(
+  candidates: RecurringCandidate[],
+  deposit: { payer: string | null; label: string; amountCents: number },
+): RecurringMatch | null {
+  const open = candidates.filter((c) => !c.added || c.added.placeholder);
+  const said = `${deposit.payer ?? ""} ${deposit.label}`;
+  const byName = open.filter(
+    (c) =>
+      sharesName(c.label, said) &&
+      closeAmount(c.amountCents, deposit.amountCents),
+  );
+  const byAmount = open.filter((c) => c.amountCents === deposit.amountCents);
+  const pick =
+    byName.length === 1
+      ? byName[0]
+      : byName.length === 0 && byAmount.length === 1
+        ? byAmount[0]
+        : null;
+  if (!pick) return null;
+  return {
+    recurringId: pick.id,
+    label: pick.label,
+    mergeIntoIncomeId: pick.added?.incomeId ?? null,
+  };
+}

@@ -106,6 +106,97 @@ export async function selectExpenseReceipt(
   return existingOf(rows[0]);
 }
 
+/** The receipt on one of the user's take-home entries, or null without one. */
+export async function selectIncomeReceipt(
+  userId: string,
+  incomeId: string,
+): Promise<ExistingReceipt | null> {
+  const rows = await db()`
+    select r.email_message_id, r.content_hash, r.merchant, r.purchased_on,
+           r.subtotal_cents, r.tax_cents, r.total_cents, r.raw_text
+    from income i
+    join receipts r on r.id = i.receipt_id and r.user_id = i.user_id
+    where i.id = ${incomeId} and i.user_id = ${userId}
+  `;
+  return existingOf(rows[0]);
+}
+
+/**
+ * Saves `receipt` on a take-home entry: rewrites the receipt row it has, or
+ * makes one and links it. Returns the copies it replaced, so the caller can
+ * remove them from storage, or false when no entry matched.
+ */
+export async function setIncomeReceipt(
+  userId: string,
+  incomeId: string,
+  receipt: ReceiptDetails,
+): Promise<ReplacedFiles | false> {
+  const values = receiptValues(receipt);
+  const rows = await db()`
+    with target as (
+      select id, receipt_id from income
+      where id = ${incomeId} and user_id = ${userId}
+    ),
+    old as (
+      select r.image_pathname, r.file_pathname from receipts r, target
+      where r.id = target.receipt_id and r.user_id = ${userId}
+    ),
+    updated as (
+      update receipts r
+      set merchant = ${values.merchant}, purchased_on = ${values.purchasedOn},
+          subtotal_cents = ${values.subtotalCents}, tax_cents = ${values.taxCents},
+          total_cents = ${values.totalCents}, raw_text = ${values.rawText},
+          image_pathname = ${values.imagePathname},
+          file_pathname = ${values.filePathname}, file_kind = ${values.fileKind},
+          file_name = ${values.fileName}, file_bytes = ${values.fileBytes},
+          email_subject = ${values.emailSubject}, email_from = ${values.emailFrom},
+          email_date = ${values.emailDate},
+          email_message_id = ${values.emailMessageId},
+          content_hash = ${values.contentHash}, currency = ${values.currency}
+      from target
+      where r.id = target.receipt_id and r.user_id = ${userId}
+      returning r.id
+    ),
+    inserted as (
+      insert into receipts (user_id, merchant, purchased_on, subtotal_cents,
+                            tax_cents, total_cents, raw_text, image_pathname,
+                            file_pathname, file_kind, file_name, file_bytes,
+                            email_subject, email_from, email_date,
+                            email_message_id, content_hash, currency)
+      select ${userId}, ${values.merchant}, ${values.purchasedOn},
+             ${values.subtotalCents}, ${values.taxCents}, ${values.totalCents},
+             ${values.rawText}, ${values.imagePathname}, ${values.filePathname},
+             ${values.fileKind}, ${values.fileName}, ${values.fileBytes},
+             ${values.emailSubject}, ${values.emailFrom}, ${values.emailDate},
+             ${values.emailMessageId}, ${values.contentHash}, ${values.currency}
+      from target
+      where target.receipt_id is null
+      returning id
+    ),
+    linked as (
+      update income i set receipt_id = inserted.id
+      from inserted
+      where i.id = ${incomeId} and i.user_id = ${userId}
+      returning i.id
+    )
+    select (select count(*) from target)::int as found,
+           (select image_pathname from old limit 1) as old_image,
+           (select file_pathname from old limit 1) as old_file,
+           (select count(*) from updated)::int + (select count(*) from linked)::int as changed
+  `;
+  const [row] = rows;
+  if (!row || Number(row.found) === 0) return false;
+  return {
+    replacedFiles: [row.old_image, row.old_file].filter(
+      (p): p is string =>
+        typeof p === "string" &&
+        p !== "" &&
+        p !== receipt.imagePathname &&
+        p !== receipt.filePathname,
+    ),
+  };
+}
+
 /** The receipt on an item waiting for review, or null without one. */
 export async function selectPendingReceipt(
   userId: string,

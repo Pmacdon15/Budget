@@ -1,4 +1,5 @@
 import "server-only";
+import { recurringMatchFor } from "@/dal/pending-income";
 import { selectAccounts } from "@/db/accounts";
 import { selectIncomeReceivedBetween } from "@/db/income";
 import {
@@ -115,8 +116,19 @@ async function addIncomeFor(
     receipt,
   });
   const into = input.account_id ? "the account you named" : "primary chequing";
+  const match = await recurringMatchFor(caller.userId, {
+    receivedOn: input.date,
+    payer: input.payer,
+    label: input.label ?? input.payer,
+    amountCents,
+  });
+  const matchNote = match
+    ? match.mergeIntoIncomeId
+      ? ` It matches the repeating paycheque "${match.label}", which the user already added by hand for ${input.date.slice(0, 7)}: approving fills that entry in (amount, day, account, receipt) instead of counting the pay twice.`
+      : ` It matches the repeating paycheque "${match.label}": approving adds it as that paycheque for ${input.date.slice(0, 7)}.`
+    : "";
   return {
-    summary: `Sent to Pending Review: ${input.payer}, $${input.amount.toFixed(2)} received on ${input.date}. The user approves it in Budget at ${REVIEW_URL}; it then counts as take-home for ${input.date.slice(0, 7)} and goes into ${into}.${prepared ? ` ${receiptNote(prepared)}` : ""} ${labelEmailNote}`,
+    summary: `Sent to Pending Review: ${input.payer}, $${input.amount.toFixed(2)} received on ${input.date}. The user approves it in Budget at ${REVIEW_URL}; it then counts as take-home for ${input.date.slice(0, 7)} and goes into ${into}.${matchNote}${prepared ? ` ${receiptNote(prepared)}` : ""} ${labelEmailNote}`,
     data: {
       status: "pending_review",
       id,
@@ -124,6 +136,12 @@ async function addIncomeFor(
       account_id: input.account_id ?? null,
       has_receipt: receipt !== null,
       receipt_kind: prepared ? preparedKind(prepared) : null,
+      matches_repeating: match
+        ? {
+            label: match.label,
+            fills_in_hand_added: match.mergeIntoIncomeId !== null,
+          }
+        : null,
       email_label: EMAIL_LABEL,
     },
   };
