@@ -62,3 +62,31 @@ export function isActiveIn(item: RecurringIncome, month: string) {
     (item.endMonth === null || item.endMonth >= month)
   );
 }
+
+/** A repeating paycheque with the months (in some range) it was added or skipped. */
+export type RecurringIncomeHistory = RecurringIncome & {
+  addedMonths: string[];
+  skippedMonths: string[];
+};
+
+/**
+ * What take-home `month` should come to: what was recorded plus each repeating
+ * paycheque still expected (active, not added, not skipped). Null when no
+ * repeating paycheque was active that month, so the chart draws no line there.
+ */
+export function expectedTakeHomeCents(
+  incomeCents: number,
+  items: RecurringIncomeHistory[],
+  month: string,
+): number | null {
+  const active = items.filter((item) => isActiveIn(item, month));
+  if (active.length === 0) return null;
+  const pending = active
+    .filter(
+      (item) =>
+        !item.addedMonths.includes(month) &&
+        !item.skippedMonths.includes(month),
+    )
+    .reduce((total, item) => total + item.amountCents, 0);
+  return incomeCents + pending;
+}

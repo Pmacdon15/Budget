@@ -35,6 +35,39 @@ export async function selectRecurringForMonth(userId: string, month: string) {
   }));
 }
 
+/**
+ * Repeating paycheques active at any point from `from` to `to`, with the
+ * months in that range each was added or skipped.
+ */
+export async function selectRecurringBetween(
+  userId: string,
+  from: string,
+  to: string,
+) {
+  const rows = await db()`
+    select r.id, r.label, r.amount_cents, r.start_month, r.end_month,
+           coalesce((
+             select array_agg(i.month) from income i
+             where i.recurring_id = r.id and i.user_id = r.user_id
+               and i.month between ${from} and ${to}
+           ), '{}') as added_months,
+           coalesce((
+             select array_agg(s.month) from recurring_income_skips s
+             where s.recurring_id = r.id and s.user_id = r.user_id
+               and s.month between ${from} and ${to}
+           ), '{}') as skipped_months
+    from recurring_income r
+    where r.user_id = ${userId}
+      and r.start_month <= ${to}
+      and (r.end_month is null or r.end_month >= ${from})
+  `;
+  return rows.map((r) => ({
+    ...toRecurring(r),
+    addedMonths: (r.added_months as string[]).map(String),
+    skippedMonths: (r.skipped_months as string[]).map(String),
+  }));
+}
+
 export async function selectRecurring(
   userId: string,
   id: string,

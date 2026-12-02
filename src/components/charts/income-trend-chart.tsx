@@ -4,6 +4,8 @@ import { Area, AreaChart, CartesianGrid, Line, XAxis, YAxis } from "recharts";
 import {
   type ChartConfig,
   ChartContainer,
+  ChartLegend,
+  ChartLegendContent,
   ChartTooltip,
   ChartTooltipContent,
 } from "@/components/ui/chart";
@@ -14,9 +16,21 @@ import type { MonthTotals } from "@/lib/types";
 const config = {
   income: { label: "Take-home", color: "oklch(0.65 0.15 160)" },
   rolling: { label: "3-month average", color: "var(--muted-foreground)" },
+  expected: { label: "Expected", color: "oklch(0.7 0.14 250)" },
 } satisfies ChartConfig;
 
-export function IncomeTrendChart({ history }: { history: MonthTotals[] }) {
+/**
+ * `expectedCents` (one per month, null where nothing repeats) adds a third
+ * line: recorded take-home plus repeating paycheques not yet added or skipped.
+ */
+export function IncomeTrendChart({
+  history,
+  expectedCents,
+}: {
+  history: MonthTotals[];
+  expectedCents?: (number | null)[];
+}) {
+  const showExpected = expectedCents?.some((c) => c !== null) ?? false;
   const data = history.map((h, i) => {
     const window = history
       .slice(0, i + 1)
@@ -30,6 +44,8 @@ export function IncomeTrendChart({ history }: { history: MonthTotals[] }) {
       month: monthLabel(h.month, "short"),
       income: h.incomeCents / 100,
       rolling: rolling === null ? null : Math.round(rolling) / 100,
+      expected:
+        expectedCents?.[i] == null ? null : (expectedCents[i] as number) / 100,
     };
   });
 
@@ -96,6 +112,17 @@ export function IncomeTrendChart({ history }: { history: MonthTotals[] }) {
           dot={false}
           connectNulls
         />
+        {showExpected ? (
+          <Line
+            dataKey="expected"
+            type="monotone"
+            stroke="var(--color-expected)"
+            strokeWidth={1.5}
+            strokeDasharray="2 3"
+            dot={false}
+          />
+        ) : null}
+        <ChartLegend content={<ChartLegendContent />} />
       </AreaChart>
     </ChartContainer>
   );

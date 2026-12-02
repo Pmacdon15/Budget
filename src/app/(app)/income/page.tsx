@@ -36,8 +36,10 @@ import {
 } from "@/components/ui/table";
 import { getLatestIncome } from "@/dal/income";
 import { getMonthOverview } from "@/dal/overview";
+import { getRecurringIncomeBetween } from "@/dal/recurring-income";
 import { formatMoney } from "@/lib/money";
 import { monthLabel } from "@/lib/month";
+import { expectedTakeHomeCents } from "@/lib/recurring-income";
 import { monthFrom, type SearchParams } from "@/lib/search-params";
 import { cn } from "@/lib/utils";
 
@@ -96,7 +98,8 @@ export default function IncomePage({
           <CardHeader>
             <CardTitle>Take-home trend</CardTitle>
             <CardDescription>
-              Monthly take-home with the rolling 3-month average.
+              Monthly take-home with the rolling 3-month average, and what you
+              expect once repeating paycheques land.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -251,8 +254,15 @@ async function Extreme({
 
 async function Trend({ month }: MonthProp) {
   const { history } = await overviewFor(month);
-  if (history.some((h) => h.incomeCents > 0)) {
-    return <IncomeTrendChart history={history} />;
+  const first = history[0]?.month;
+  const last = history[history.length - 1]?.month;
+  const recurring =
+    first && last ? await getRecurringIncomeBetween(first, last) : [];
+  const expectedCents = history.map((h) =>
+    expectedTakeHomeCents(h.incomeCents, recurring, h.month),
+  );
+  if (history.some((h) => h.incomeCents > 0) || recurring.length > 0) {
+    return <IncomeTrendChart history={history} expectedCents={expectedCents} />;
   }
   return (
     <EmptyState
