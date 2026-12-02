@@ -11,12 +11,28 @@ import { categoryColor, categoryLabel } from "@/lib/categories";
 import { formatMoney, formatMoneyCompact } from "@/lib/money";
 import type { CategoryTotal } from "@/lib/types";
 
-const config = { total: { label: "Spent" } } satisfies ChartConfig;
+const config = {
+  total: { label: "Spent" },
+  fixed: { label: "Fixed" },
+  variable: { label: "Spending" },
+} satisfies ChartConfig;
 
-export function CategoryBars({ categories }: { categories: CategoryTotal[] }) {
+/**
+ * One bar per category. `stacked` splits each bar into its fixed-bill part
+ * (faded) and its spending part (solid), with both shown in the tooltip.
+ */
+export function CategoryBars({
+  categories,
+  stacked = false,
+}: {
+  categories: CategoryTotal[];
+  stacked?: boolean;
+}) {
   const data = categories.map((c) => ({
     category: categoryLabel(c.category),
     total: c.totalCents / 100,
+    fixed: c.fixedCents / 100,
+    variable: c.variableCents / 100,
     fill: categoryColor(c.category),
   }));
 
@@ -46,19 +62,52 @@ export function CategoryBars({ categories }: { categories: CategoryTotal[] }) {
           content={
             <ChartTooltipContent
               hideIndicator
-              formatter={(value) => (
-                <span className="font-medium font-mono tabular-nums">
-                  {formatMoney(Math.round(Number(value) * 100))}
-                </span>
+              formatter={(value, name) => (
+                <div className="flex w-full items-center justify-between gap-3">
+                  {stacked ? (
+                    <span className="text-muted-foreground">
+                      {config[name as keyof typeof config]?.label ?? name}
+                    </span>
+                  ) : null}
+                  <span className="font-medium font-mono tabular-nums">
+                    {formatMoney(Math.round(Number(value) * 100))}
+                  </span>
+                </div>
               )}
             />
           }
         />
-        <Bar dataKey="total" radius={4} maxBarSize={22}>
-          {data.map((d) => (
-            <Cell key={d.category} fill={d.fill} />
-          ))}
-        </Bar>
+        {stacked ? (
+          <>
+            <Bar
+              dataKey="fixed"
+              stackId="total"
+              radius={0}
+              maxBarSize={22}
+              fillOpacity={0.45}
+            >
+              {data.map((d) => (
+                <Cell key={d.category} fill={d.fill} />
+              ))}
+            </Bar>
+            <Bar
+              dataKey="variable"
+              stackId="total"
+              radius={[0, 4, 4, 0]}
+              maxBarSize={22}
+            >
+              {data.map((d) => (
+                <Cell key={d.category} fill={d.fill} />
+              ))}
+            </Bar>
+          </>
+        ) : (
+          <Bar dataKey="total" radius={4} maxBarSize={22}>
+            {data.map((d) => (
+              <Cell key={d.category} fill={d.fill} />
+            ))}
+          </Bar>
+        )}
       </BarChart>
     </ChartContainer>
   );
