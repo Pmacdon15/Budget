@@ -290,6 +290,15 @@ export function receiptNote(prepared: PreparedReceipt): string {
     : saved;
 }
 
+/**
+ * The label an assistant puts on an email once what it says is in Budget, so
+ * the user (and the next run) can see at a glance which emails are done.
+ * Budget never touches email: the assistant applies it with its own tools.
+ */
+export const EMAIL_LABEL = "Added to Budget";
+
+export const labelEmailNote = `If it came from an email and you can label or tag emails, label that email "${EMAIL_LABEL}" (create the label if it's missing) so the user can see it's been added.`;
+
 const SAVED_AS: Record<ReceiptKind, string> = {
   photo: "with its photo",
   pdf: "with its PDF",

@@ -17,7 +17,9 @@ import {
   listIncomeInputSchema,
 } from "@/lib/pending-income";
 import {
+  EMAIL_LABEL,
   friendly,
+  labelEmailNote,
   preparedKind,
   prepareReceipt,
   receiptNote,
@@ -114,7 +116,7 @@ async function addIncomeFor(
   });
   const into = input.account_id ? "the account you named" : "primary chequing";
   return {
-    summary: `Sent to Pending Review: ${input.payer}, $${input.amount.toFixed(2)} received on ${input.date}. The user approves it in Budget at ${REVIEW_URL}; it then counts as take-home for ${input.date.slice(0, 7)} and goes into ${into}.${prepared ? ` ${receiptNote(prepared)}` : ""}`,
+    summary: `Sent to Pending Review: ${input.payer}, $${input.amount.toFixed(2)} received on ${input.date}. The user approves it in Budget at ${REVIEW_URL}; it then counts as take-home for ${input.date.slice(0, 7)} and goes into ${into}.${prepared ? ` ${receiptNote(prepared)}` : ""} ${labelEmailNote}`,
     data: {
       status: "pending_review",
       id,
@@ -122,6 +124,7 @@ async function addIncomeFor(
       account_id: input.account_id ?? null,
       has_receipt: receipt !== null,
       receipt_kind: prepared ? preparedKind(prepared) : null,
+      email_label: EMAIL_LABEL,
     },
   };
 }

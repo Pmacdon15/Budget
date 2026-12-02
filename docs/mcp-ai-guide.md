@@ -66,7 +66,7 @@ The Review page shows the same steps under **Using Gemini?**, with the URLs of t
 
 ## Income
 
-Money you received (an Interac e-Transfer someone sent you, a direct deposit, a client paying you) is take-home, not spending. The assistant records it the same careful way as a charge:
+Money you received (an Interac e-Transfer someone sent you, a direct deposit or pay stub, a client paying you) is take-home, not spending. The assistant records it the same careful way as a charge:
 
 1. **Look first.** It calls `list_income` for the dates involved, so a payment that's already in Take-home (or waiting on Review) isn't added again. It looks in any folder or label you point it to, not only your inbox (payments from one client are often filed together).
 2. **Confirm with you.** *"DRIFT LANDSCAPING LTD sent you $1,450.00 on Oct 14 — add it as income?"* A friend paying you back, or money moved from your own account, isn't income: say so and it skips it (or uses `record_transfer` for your own accounts).
@@ -74,7 +74,13 @@ Money you received (an Interac e-Transfer someone sent you, a direct deposit, a 
 4. **Approving adds it to Take-home and to your account.** It becomes a take-home entry for its month, with the email saved as its receipt (open or download it on Take-home or in Receipts), deposited into your primary chequing account, or the chequing or savings account the assistant named with `account_id`. Only deposits dated after your balance was last entered or reported change that balance, so adding January's pay in October never throws October's balance off.
 5. **Duplicates.** The same amount on the same day, or an email already saved with other income, answers `possible_duplicate` without saving. A *"you have money waiting"* notice and its *"deposited"* confirmation are one payment.
 
+6. **Pay stubs.** A pay stub email is income for its net pay (what was deposited), from your employer, on the pay date, with the pay stub PDF kept as the receipt. The pay stub and the bank's deposit alert for the same pay are one payment.
+
 Only money that came **in** is income. An e-Transfer you sent is spending (`add_expense`), or a bill's payment (`mark_bill_paid`) when its message names the bill.
+
+## Marking emails as added
+
+Everything is saved the same way as before. In addition, when the assistant can label emails (Gmail labels, for example), it puts the label **Added to Budget** on each email once what it says is in Budget: an expense or income sent to Review, a receipt attached, a statement, a bill payment, a transfer or a balance recorded, or a duplicate you said is already there. It creates the label the first time. Emails it skipped, or that saved nothing, stay unlabelled, so you can see at a glance which emails are done, and a later run leaves labelled emails alone unless you ask. `add_expense` and `add_income` remind it with `email_label: "Added to Budget"` in their answer. Budget itself never reads or changes your email.
 
 ## Accounts and statements
 
