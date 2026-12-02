@@ -1,7 +1,7 @@
 import { Plus, Receipt } from "lucide-react";
 import { Suspense } from "react";
 import { CategoryBudgetsCard } from "@/components/budgets/category-budgets-card";
-import { CategoryBars } from "@/components/charts/category-bars";
+import { CategoryBreakdownCard } from "@/components/charts/category-breakdown-card";
 import { Delta } from "@/components/delta";
 import { EmptyState } from "@/components/empty-state";
 import { ExpenseActions } from "@/components/expense-actions";
@@ -52,7 +52,6 @@ import {
 } from "@/lib/schemas/expense-search";
 import { monthFrom, type SearchParams } from "@/lib/search-params";
 import { existingBill } from "@/lib/subscription-candidates";
-import type { CategoryTotal } from "@/lib/types";
 
 export const metadata = { title: "Spending" };
 
@@ -126,28 +125,12 @@ async function Expenses({
 }) {
   const [month, search] = await Promise.all([monthPromise, searchPromise]);
   const searching = isSearching(search);
-  const [{ expenses, current, previous, fixedItems }, matches] =
+  const [{ expenses, current, previous, fixedItems, categories }, matches] =
     await Promise.all([
       getMonthOverview(month, 2),
       searching ? searchExpenses(month, search) : null,
     ]);
   const shown = matches ?? expenses;
-
-  const byCategory = new Map<string, CategoryTotal>();
-  for (const e of expenses) {
-    const entry = byCategory.get(e.category) ?? {
-      category: e.category,
-      fixedCents: 0,
-      variableCents: 0,
-      totalCents: 0,
-    };
-    entry.variableCents += e.amountCents;
-    entry.totalCents += e.amountCents;
-    byCategory.set(e.category, entry);
-  }
-  const categories = [...byCategory.values()].sort(
-    (a, b) => b.totalCents - a.totalCents,
-  );
 
   return (
     <>
@@ -262,17 +245,10 @@ async function Expenses({
               </Table>
             </CardContent>
           </Card>
-          <Card className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle>By category</CardTitle>
-              <CardDescription>
-                Spending only — fixed bills not included.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <CategoryBars categories={categories} />
-            </CardContent>
-          </Card>
+          <CategoryBreakdownCard
+            categories={categories}
+            className="lg:col-span-2"
+          />
         </div>
       )}
     </>
