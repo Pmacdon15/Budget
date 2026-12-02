@@ -49,6 +49,15 @@ describe("charts", () => {
     ["CategoryBars (empty)", () => <CategoryBars categories={[]} />],
     ["HistoryChart", () => <HistoryChart history={history} />],
     ["IncomeTrendChart", () => <IncomeTrendChart history={history} />],
+    [
+      "IncomeTrendChart (expected)",
+      () => (
+        <IncomeTrendChart
+          history={history}
+          expectedCents={[null, 160_000, 320_000]}
+        />
+      ),
+    ],
   ])("%s renders inside a chart container", (_name, chart) => {
     const { container } = render(chart());
     expect(container.querySelector('[data-slot="chart"]')).not.toBeNull();

@@ -9,6 +9,7 @@ import {
   insertRecurringDeposit,
   insertSkip,
   selectRecurring,
+  selectRecurringBetween,
   selectRecurringForMonth,
   setRecurringEndMonth,
   updateRecurringValues,
@@ -19,6 +20,7 @@ import {
   type RecordRecurringIncomeInput,
   type RecurringIncome,
   type RecurringIncomeForMonth,
+  type RecurringIncomeHistory,
   type RecurringIncomeInput,
   type RecurringMonthInput,
 } from "@/lib/recurring-income";
@@ -39,6 +41,14 @@ export const getRecurringIncomeForMonth = cache(
             ? { state: "skipped" }
             : { state: "expected" },
     }));
+  },
+);
+
+/** The signed-in user's repeating paycheques active from `from` to `to`, with what happened each month. */
+export const getRecurringIncomeBetween = cache(
+  async (from: string, to: string): Promise<RecurringIncomeHistory[]> => {
+    const userId = await requireUserId();
+    return selectRecurringBetween(userId, from, to);
   },
 );
 
