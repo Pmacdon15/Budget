@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { approvePendingIncome } from "@/actions/pending-income";
+import FixedPage from "@/app/(app)/fixed/page";
 import { updateFixedItemFor } from "@/dal/fixed-items";
 import { buildMonthOverview } from "@/dal/overview";
 import { insertFixedItem, selectFixedItems } from "@/db/fixed-items";
 import { selectIncomeBetween } from "@/db/income";
 import { insertPendingIncome } from "@/db/pending-income";
 import { signInAs } from "../helpers/auth";
+import { renderPage, searchParams, textOf } from "../helpers/render-page";
 
 /*
  * A bill shared with a roommate: their e-Transfer, marked as the bill's split
@@ -117,5 +119,89 @@ describe("marking income as a bill's split", () => {
     expect(await approvePendingIncome(id)).toEqual({ ok: true });
     const [entry] = await selectIncomeBetween("user_a", "2026-12", "2026-12");
     expect(entry?.splitBillId).toBeNull();
+  });
+});
+
+describe("a split bill's expected share", () => {
+  const rentExpecting = () =>
+    insertFixedItem("user_a", {
+      name: "Rent",
+      category: "Housing",
+      amountCents: 2_000_00,
+      dueDay: 1,
+      startMonth: "2026-11",
+      isSplit: true,
+      splitWith: "Becca",
+      splitAmountCents: 780_00,
+    });
+  const fixedPage = async () =>
+    textOf(
+      await renderPage(FixedPage({ searchParams: searchParams("2026-12") })),
+    );
+
+  it("shows the bill at the user's part before the e-Transfer arrives", async () => {
+    await rentExpecting();
+    const overview = await buildMonthOverview(
+      "user_a",
+      "2026-12",
+      1,
+      "2027-06",
+    );
+    expect(overview.current.fixedCents).toBe(1_220_00);
+
+    const text = await fixedPage();
+    expect(text).toContain("$1,220.00 / month");
+    expect(text).toContain("of $2,000.00 · Becca −$780.00 expected");
+  });
+
+  it("counts the share once after it's marked as the split", async () => {
+    const rent = await rentExpecting();
+    await approvePendingIncome(await etransfer(), rent);
+
+    const overview = await buildMonthOverview(
+      "user_a",
+      "2026-12",
+      1,
+      "2027-06",
+    );
+    expect(overview.current.fixedCents).toBe(1_220_00);
+    expect(overview.current.incomeCents).toBe(0);
+    expect(await fixedPage()).toContain("Becca −$780.00 received");
+  });
+
+  it("is kept with the bill across an amount change, and cleared when split is off", async () => {
+    const rent = await rentExpecting();
+    await updateFixedItemFor("user_a", rent, {
+      name: "Rent",
+      category: "Housing",
+      amount: 2_100_00,
+      dueDay: 1,
+      month: "2026-12",
+      isEstimate: undefined,
+      matchKeywords: undefined,
+    });
+    const newer = (await selectFixedItems("user_a")).find(
+      (r) => r.startMonth === "2026-12",
+    );
+    expect(newer?.splitAmountCents).toBe(780_00);
+
+    await updateFixedItemFor("user_a", String(newer?.id), {
+      name: "Rent",
+      category: "Housing",
+      amount: 2_100_00,
+      dueDay: 1,
+      month: "2026-12",
+      isEstimate: undefined,
+      matchKeywords: undefined,
+      isSplit: false,
+    });
+    const after = (await selectFixedItems("user_a")).find(
+      (r) => r.startMonth === "2026-12",
+    );
+    expect(after).toMatchObject({
+      isSplit: false,
+      splitWith: null,
+      splitAmountCents: null,
+    });
   });
 });

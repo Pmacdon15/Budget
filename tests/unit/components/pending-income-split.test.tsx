@@ -45,7 +45,14 @@ describe("PendingIncomeActions", () => {
     renderWithQuery(
       <PendingIncomeActions
         item={item}
-        splitBills={[{ id: RENT, name: "Rent", splitWith: "Becca" }]}
+        splitBills={[
+          {
+            id: RENT,
+            name: "Rent",
+            splitWith: "Becca",
+            splitAmountCents: null,
+          },
+        ]}
         suggestedBillId={RENT}
       />,
     );
@@ -65,8 +72,13 @@ describe("PendingIncomeActions", () => {
       <PendingIncomeActions
         item={item}
         splitBills={[
-          { id: RENT, name: "Rent", splitWith: null },
-          { id: NET, name: "Internet", splitWith: "Sam" },
+          { id: RENT, name: "Rent", splitWith: null, splitAmountCents: null },
+          {
+            id: NET,
+            name: "Internet",
+            splitWith: "Sam",
+            splitAmountCents: null,
+          },
         ]}
       />,
     );
@@ -87,7 +99,9 @@ describe("PendingIncomeActions", () => {
     renderWithQuery(
       <PendingIncomeActions
         item={item}
-        splitBills={[{ id: RENT, name: "Rent", splitWith: null }]}
+        splitBills={[
+          { id: RENT, name: "Rent", splitWith: null, splitAmountCents: null },
+        ]}
       />,
     );
     await userEvent

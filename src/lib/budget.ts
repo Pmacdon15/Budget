@@ -23,41 +23,72 @@ export function isActive(
 const seriesOf = (item: Pick<FixedItem, "id" | "seriesId">) =>
   item.seriesId ?? item.id;
 
+/** How a split bill stands in one month. */
+export type BillShare = {
+  /** What the bill costs the user after the other person's part. */
+  netCents: number;
+  /** The other person's part taken off the bill. */
+  coveredCents: number;
+  /** What they actually sent for it this month. */
+  receivedCents: number;
+  /** What they're expected to pay each month, if the bill says. */
+  expectedCents: number | null;
+};
+
 /**
- * What each bill active in `month` costs the user once the shares other people
- * sent for it (income with `splitBillId`) are taken off, never below zero, and
- * what's left of those shares: a share bigger than the bill, or for a bill not
- * active that month, still counts as take-home.
+ * What each bill active in `month` costs the user once the other person's
+ * part is taken off: the part they're expected to pay (the bill's
+ * `splitAmountCents`), or what they actually sent (income with
+ * `splitBillId`) when that's more, never below zero. Money they sent counts
+ * toward that part first and leaves take-home by as much. Anything beyond the
+ * bill, or sent for a bill not active that month, stays take-home.
  */
 export function billShares(
   month: string,
   fixed: FixedItem[],
   income: IncomeEntry[],
 ) {
-  const shares = new Map<string, number>();
+  const sent = new Map<string, number>();
   for (const entry of income) {
     if (entry.month !== month || !entry.splitBillId) continue;
-    shares.set(
+    sent.set(
       entry.splitBillId,
-      (shares.get(entry.splitBillId) ?? 0) + entry.amountCents,
+      (sent.get(entry.splitBillId) ?? 0) + entry.amountCents,
     );
   }
-  const netCents = new Map<string, number>();
-  let coveredCents = 0;
+  const bills = new Map<string, BillShare>();
+  let fixedCoveredCents = 0;
+  let incomeCoveredCents = 0;
   for (const item of fixed) {
     if (!isActive(item, month)) continue;
     const series = seriesOf(item);
-    const share = shares.get(series) ?? 0;
-    const covered = Math.min(share, item.amountCents);
-    shares.set(series, share - covered);
-    coveredCents += covered;
-    netCents.set(item.id, item.amountCents - covered);
+    const received = sent.get(series) ?? 0;
+    const expected =
+      item.isSplit && item.splitAmountCents != null
+        ? item.splitAmountCents
+        : null;
+    const covered = Math.min(
+      item.amountCents,
+      Math.max(expected ?? 0, received),
+    );
+    const fromIncome = Math.min(received, covered);
+    sent.set(series, received - fromIncome);
+    fixedCoveredCents += covered;
+    incomeCoveredCents += fromIncome;
+    bills.set(item.id, {
+      netCents: item.amountCents - covered,
+      coveredCents: covered,
+      receivedCents: received,
+      expectedCents: expected,
+    });
   }
   return {
-    /** Each active bill's cost after shares, by its row id. */
-    netCents,
-    /** How much of the month's shares went to paying bills down. */
-    coveredCents,
+    /** Each active bill's split, by its row id. */
+    bills,
+    /** How much the month's bills went down by. */
+    fixedCoveredCents,
+    /** How much of what people sent went to their bills, not take-home. */
+    incomeCoveredCents,
   };
 }
 
@@ -67,13 +98,17 @@ export function totalsFor(
   income: IncomeEntry[],
   expenses: Expense[],
 ): MonthTotals {
-  const { coveredCents } = billShares(month, fixed, income);
+  const { fixedCoveredCents, incomeCoveredCents } = billShares(
+    month,
+    fixed,
+    income,
+  );
   const incomeCents =
     sum(income.filter((i) => i.month === month).map((i) => i.amountCents)) -
-    coveredCents;
+    incomeCoveredCents;
   const fixedCents =
     sum(fixed.filter((f) => isActive(f, month)).map((f) => f.amountCents)) -
-    coveredCents;
+    fixedCoveredCents;
   const variableCents = sum(
     expenses.filter((e) => e.month === month).map((e) => e.amountCents),
   );
@@ -95,7 +130,7 @@ export function categoryTotals(
   /** Shares of split bills in it lower those bills' categories. */
   income: IncomeEntry[] = [],
 ): CategoryTotal[] {
-  const { netCents } = billShares(month, fixed, income);
+  const { bills } = billShares(month, fixed, income);
   const map = new Map<string, CategoryTotal>();
   const get = (category: string) => {
     let entry = map.get(category);
@@ -108,7 +143,7 @@ export function categoryTotals(
   for (const item of fixed) {
     if (!isActive(item, month)) continue;
     const entry = get(item.category);
-    const cents = netCents.get(item.id) ?? item.amountCents;
+    const cents = bills.get(item.id)?.netCents ?? item.amountCents;
     entry.fixedCents += cents;
     entry.totalCents += cents;
   }

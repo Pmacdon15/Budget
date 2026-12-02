@@ -33,17 +33,18 @@ import {
 } from "@/components/ui/table";
 import { getPaidBillIds } from "@/dal/bill-payments";
 import { getFixedItems } from "@/dal/fixed-items";
+import { getIncomeForMonth } from "@/dal/income";
 import {
   type BillReceipt as BillReceiptRow,
   getBillReceipts,
 } from "@/dal/receipt-files";
 import { summarizeBillsPaid } from "@/lib/bill-payments";
-import { isActive } from "@/lib/budget";
+import { type BillShare, billShares, isActive } from "@/lib/budget";
 import { categoryColor, categoryLabel } from "@/lib/categories";
 import { formatMoney } from "@/lib/money";
 import { monthLabel } from "@/lib/month";
 import { monthFrom, type SearchParams } from "@/lib/search-params";
-import type { CategoryTotal } from "@/lib/types";
+import type { CategoryTotal, FixedItem } from "@/lib/types";
 
 export const metadata = { title: "Fixed bills" };
 
@@ -95,15 +96,21 @@ export default function FixedPage({
 
 async function FixedBills({ month: monthPromise }: { month: Promise<string> }) {
   const month = await monthPromise;
-  const [all, paidIds, billReceipts] = await Promise.all([
+  const [all, paidIds, billReceipts, income] = await Promise.all([
     getFixedItems(),
     getPaidBillIds(month),
     getBillReceipts(month),
+    getIncomeForMonth(month),
   ]);
   const active = all
     .filter((item) => isActive(item, month))
     .sort((a, b) => b.amountCents - a.amountCents);
-  const total = active.reduce((sum, item) => sum + item.amountCents, 0);
+  // Split bills count only the user's part: what the other person pays (or
+  // sent) is taken off, as in every other total.
+  const { bills: splits } = billShares(month, active, income);
+  const yours = (item: FixedItem) =>
+    splits.get(item.id)?.netCents ?? item.amountCents;
+  const total = active.reduce((sum, item) => sum + yours(item), 0);
   const paid = summarizeBillsPaid(active, paidIds);
 
   const byCategory = new Map<string, CategoryTotal>();
@@ -114,8 +121,8 @@ async function FixedBills({ month: monthPromise }: { month: Promise<string> }) {
       variableCents: 0,
       totalCents: 0,
     };
-    entry.fixedCents += item.amountCents;
-    entry.totalCents += item.amountCents;
+    entry.fixedCents += yours(item);
+    entry.totalCents += yours(item);
     byCategory.set(item.category, entry);
   }
   const categories = [...byCategory.values()].sort(
@@ -199,7 +206,10 @@ async function FixedBills({ month: monthPromise }: { month: Promise<string> }) {
                         {item.dueDay ? `Day ${item.dueDay}` : "—"}
                       </TableCell>
                       <TableCell className="text-right font-medium tabular-nums">
-                        {formatMoney(item.amountCents)}
+                        {formatMoney(yours(item))}
+                        {item.isSplit ? (
+                          <SplitNote item={item} split={splits.get(item.id)} />
+                        ) : null}
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-2">
@@ -266,5 +276,30 @@ function BillReceipt({
       kind={receipt.kind}
       label={name}
     />
+  );
+}
+
+/**
+ * Under a split bill's amount (the user's part): the full bill, and the other
+ * person's part, received or still expected.
+ */
+function SplitNote({ item, split }: { item: FixedItem; split?: BillShare }) {
+  const who = item.splitWith ?? "Their share";
+  const received = split?.receivedCents ?? 0;
+  const expected = split?.expectedCents ?? null;
+  let share: string;
+  if (received > 0 && expected != null && received < expected) {
+    share = `${who} −${formatMoney(expected)} (${formatMoney(received)} received)`;
+  } else if (received > 0) {
+    share = `${who} −${formatMoney(Math.min(received, item.amountCents))} received`;
+  } else if (expected != null) {
+    share = `${who} −${formatMoney(expected)} expected`;
+  } else {
+    share = `${who}: nothing received yet`;
+  }
+  return (
+    <div className="font-normal text-muted-foreground text-xs">
+      of {formatMoney(item.amountCents)} · {share}
+    </div>
   );
 }

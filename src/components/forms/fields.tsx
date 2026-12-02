@@ -46,6 +46,7 @@ export function MoneyInput({
   value,
   autoFocus,
   onValueChange,
+  optional = false,
   "aria-label": ariaLabel,
 }: {
   id: string;
@@ -55,6 +56,8 @@ export function MoneyInput({
   value?: string;
   autoFocus?: boolean;
   onValueChange?: (value: string) => void;
+  /** May be left empty. */
+  optional?: boolean;
   "aria-label"?: string;
 }) {
   return (
@@ -68,7 +71,7 @@ export function MoneyInput({
         inputMode="decimal"
         autoComplete="off"
         placeholder="0.00"
-        required
+        required={!optional}
         defaultValue={defaultValue}
         value={value}
         autoFocus={autoFocus}

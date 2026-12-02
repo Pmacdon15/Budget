@@ -216,11 +216,19 @@ describe("FixedItemDialog", () => {
       within(dialog).getByLabelText("I split this bill with someone"),
     );
     await user.type(within(dialog).getByLabelText(/Split with/), "Becca");
+    await user.type(
+      within(dialog).getByLabelText(/Their share \/ month/),
+      "780",
+    );
     await user.click(within(dialog).getByRole("button", { name: "Add bill" }));
 
     await waitFor(() =>
       expect(fixedActions.createFixedItem).toHaveBeenCalledWith(
-        expect.objectContaining({ isSplit: "on", splitWith: "Becca" }),
+        expect.objectContaining({
+          isSplit: "on",
+          splitWith: "Becca",
+          splitAmount: "780",
+        }),
       ),
     );
   });

@@ -116,6 +116,25 @@ export function FixedItemDialog({
           <FieldError name="splitWith" />
         </Field>
       ) : null}
+      {isSplit ? (
+        <Field
+          label="Their share / month"
+          htmlFor="fixed-split-amount"
+          hint="Optional. What they pay you each month. The bill then counts only your part, even before their e-Transfer arrives."
+        >
+          <MoneyInput
+            id="fixed-split-amount"
+            name="splitAmount"
+            optional
+            defaultValue={
+              item?.splitAmountCents != null
+                ? centsToInput(item.splitAmountCents)
+                : undefined
+            }
+          />
+          <FieldError name="splitAmount" />
+        </Field>
+      ) : null}
       <Field
         label="Shows up as"
         htmlFor="fixed-keywords"

@@ -21,6 +21,8 @@ export type FixedItem = {
   isSplit?: boolean;
   /** Who pays the other share, as their e-Transfers name them. */
   splitWith?: string | null;
+  /** What the other person pays each month, when known: the bill costs the rest. */
+  splitAmountCents?: number | null;
 };
 
 export type IncomeEntry = {
