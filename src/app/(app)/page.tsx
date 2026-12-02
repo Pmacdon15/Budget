@@ -42,6 +42,7 @@ import { Progress } from "@/components/ui/progress";
 import { UpcomingBillsCard } from "@/components/upcoming-bills-card";
 import { getLatestIncome } from "@/dal/income";
 import { getMonthOverview } from "@/dal/overview";
+import { getRecurringIncomeForMonth } from "@/dal/recurring-income";
 import { billsIncomeBase } from "@/lib/bills-share";
 import { categoryColor, categoryLabel } from "@/lib/categories";
 import { formatMoney, formatPercent } from "@/lib/money";
@@ -372,19 +373,25 @@ async function TakeHomeStat({ month }: MonthProp) {
 }
 
 async function FixedStat({ month }: MonthProp) {
-  const {
-    month: m,
-    thisMonth,
-    current,
-    fixedItems,
-    rollingIncomeCents,
-  } = await overviewFor(month);
+  const [
+    { month: m, thisMonth, current, fixedItems, rollingIncomeCents },
+    recurring,
+  ] = await Promise.all([
+    overviewFor(month),
+    month.then(getRecurringIncomeForMonth),
+  ]);
   const billCount = `${fixedItems.length} recurring ${fixedItems.length === 1 ? "bill" : "bills"}`;
   const income = billsIncomeBase({
     month: m,
     thisMonth,
     incomeCents: current.incomeCents,
     rollingIncomeCents,
+    recurringPendingCents:
+      recurring.length > 0
+        ? recurring
+            .filter((r) => r.status.state === "expected")
+            .reduce((total, r) => total + r.amountCents, 0)
+        : null,
   });
   if (!income) {
     return (
