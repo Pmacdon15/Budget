@@ -80,6 +80,7 @@ export async function buildMonthOverview(
 
   return {
     month,
+    thisMonth,
     current,
     previous,
     history,
