@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { claimReceiptScan } from "@/dal/receipt-scans";
 import { claimBlobUpload } from "@/dal/receipt-upload-limits";
 import { selectExpenseById, setExpenseReceipt } from "@/db/expenses";
+import { incomeExists } from "@/db/income";
 import { selectPendingExpense, setPendingReceipt } from "@/db/pending-expenses";
 import {
   type ExistingReceipt,
@@ -13,9 +14,11 @@ import {
   selectBillPaymentTarget,
   selectExpenseReceipt,
   selectExpenseSavedReceipt,
+  selectIncomeReceipt,
   selectPendingReceipt,
   selectPendingSavedReceipt,
   setBillPaymentReceipt,
+  setIncomeReceipt,
 } from "@/db/receipt-files";
 import { emailDocument, emailHtmlToText } from "@/lib/email-html";
 import { formatMoney } from "@/lib/money";
@@ -307,6 +310,7 @@ const notFound = (what: string, lookup: string): ToolResult => ({
 type Target =
   | { kind: "expense"; id: string; existing: ExistingReceipt | null }
   | { kind: "pending"; id: string; existing: ExistingReceipt | null }
+  | { kind: "income"; id: string; existing: ExistingReceipt | null }
   | {
       kind: "fixed_bill_payment";
       fixedItemId: string;
@@ -322,8 +326,19 @@ async function findTarget(
     pending_id?: string;
     fixed_bill_id?: string;
     month?: string;
+    income_id?: string;
   },
 ): Promise<Target | ToolResult> {
+  if (input.income_id) {
+    if (!(await incomeExists(userId, input.income_id))) {
+      return notFound("take-home entry", "list_income");
+    }
+    return {
+      kind: "income",
+      id: input.income_id,
+      existing: await selectIncomeReceipt(userId, input.income_id),
+    };
+  }
   if (input.expense_id) {
     if (!(await selectExpenseById(userId, input.expense_id))) {
       return notFound("expense", "list_expenses");
@@ -379,7 +394,7 @@ const targetData = (target: Target) =>
       }
     : { kind: target.kind, id: target.id };
 
-/** attach_receipt: a receipt (and its copy) on an expense, pending item or bill payment. */
+/** attach_receipt: a receipt (and its copy) on an expense, pending item, bill payment or take-home entry. */
 export async function attachReceiptFor(
   caller: Caller,
   args: unknown,
@@ -415,15 +430,19 @@ export async function attachReceiptFor(
       ? await setExpenseReceipt(caller.userId, target.id, receipt)
       : target.kind === "pending"
         ? await setPendingReceipt(caller.userId, target.id, receipt)
-        : await setBillPaymentReceipt(
-            caller.userId,
-            target.fixedItemId,
-            target.month,
-            receipt,
-          );
+        : target.kind === "income"
+          ? await setIncomeReceipt(caller.userId, target.id, receipt)
+          : await setBillPaymentReceipt(
+              caller.userId,
+              target.fixedItemId,
+              target.month,
+              receipt,
+            );
   if (!result) {
     await discardReceiptFiles([receipt.imagePathname, receipt.filePathname]);
-    return notFound("expense", "list_expenses");
+    return target.kind === "income"
+      ? notFound("take-home entry", "list_income")
+      : notFound("expense", "list_expenses");
   }
   await discardReceiptFiles(result.replacedFiles);
   const where =

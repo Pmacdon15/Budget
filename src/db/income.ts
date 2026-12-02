@@ -129,3 +129,14 @@ export async function deleteIncomeRow(
   `;
   return rows.length > 0;
 }
+
+/** Whether one of the user's take-home entries has this id. */
+export async function incomeExists(
+  userId: string,
+  id: string,
+): Promise<boolean> {
+  const rows = await db()`
+    select id from income where id = ${id} and user_id = ${userId}
+  `;
+  return rows.length > 0;
+}
