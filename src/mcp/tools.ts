@@ -75,7 +75,9 @@ import type { FixedItem } from "@/lib/types";
 import {
   attachReceiptFor,
   discardReceiptFiles,
+  EMAIL_LABEL,
   friendly,
+  labelEmailNote,
   preparedKind,
   prepareReceipt,
   readSavedReceiptFor,
@@ -354,6 +356,7 @@ async function addExpenseFor(
       ? "Marked not paid yet: it stays off the bank balance until mark_expense_paid."
       : null,
     prepared ? receiptNote(prepared) : null,
+    labelEmailNote,
   ].filter(Boolean);
   return {
     summary: `Sent to Pending Review: ${input.merchant}, $${input.amount.toFixed(2)} on ${input.date} (${input.category}).${paidFrom} The user approves it in Budget at ${REVIEW_URL} before it counts as an expense.${notes.length ? ` ${notes.join(" ")}` : ""}`,
@@ -369,6 +372,7 @@ async function addExpenseFor(
       has_receipt: receipt !== null,
       receipt_kind: prepared ? preparedKind(prepared) : null,
       fixed_bill_id: fixedItemId,
+      email_label: EMAIL_LABEL,
     },
   };
 }

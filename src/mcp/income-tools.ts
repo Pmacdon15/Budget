@@ -18,7 +18,9 @@ import {
   listIncomeInputSchema,
 } from "@/lib/pending-income";
 import {
+  EMAIL_LABEL,
   friendly,
+  labelEmailNote,
   preparedKind,
   prepareReceipt,
   receiptNote,
@@ -126,7 +128,7 @@ async function addIncomeFor(
       : ` It matches the repeating paycheque "${match.label}": approving adds it as that paycheque for ${input.date.slice(0, 7)}.`
     : "";
   return {
-    summary: `Sent to Pending Review: ${input.payer}, $${input.amount.toFixed(2)} received on ${input.date}. The user approves it in Budget at ${REVIEW_URL}; it then counts as take-home for ${input.date.slice(0, 7)} and goes into ${into}.${matchNote}${prepared ? ` ${receiptNote(prepared)}` : ""}`,
+    summary: `Sent to Pending Review: ${input.payer}, $${input.amount.toFixed(2)} received on ${input.date}. The user approves it in Budget at ${REVIEW_URL}; it then counts as take-home for ${input.date.slice(0, 7)} and goes into ${into}.${matchNote}${prepared ? ` ${receiptNote(prepared)}` : ""} ${labelEmailNote}`,
     data: {
       status: "pending_review",
       id,
@@ -140,6 +142,7 @@ async function addIncomeFor(
             fills_in_hand_added: match.mergeIntoIncomeId !== null,
           }
         : null,
+      email_label: EMAIL_LABEL,
     },
   };
 }

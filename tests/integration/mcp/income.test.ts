@@ -86,6 +86,8 @@ describe("add_income", () => {
     const id = await pendingIdOf(result);
     expect(result.summary).toMatch(/Pending Review/);
     expect(result.data.receipt_kind).toBe("email");
+    expect(result.data.email_label).toBe("Added to Budget");
+    expect(result.summary).toMatch(/label that email "Added to Budget"/);
 
     const [item] = await selectPendingIncomeList("user_a");
     expect(item).toMatchObject({
