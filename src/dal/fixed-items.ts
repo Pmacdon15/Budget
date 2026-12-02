@@ -16,11 +16,15 @@ import type { FixedItemInput } from "@/lib/schemas";
 import type { FixedItem } from "@/lib/types";
 
 /** A change to a bill: the form's fields, plus the merchant the AI can set. */
-export type FixedItemUpdate = Omit<FixedItemInput, "isSplit" | "splitWith"> & {
+export type FixedItemUpdate = Omit<
+  FixedItemInput,
+  "isSplit" | "splitWith" | "splitAmount"
+> & {
   merchant?: string | null;
   /** Left out (the AI's edits), keeps whether the bill is split. */
   isSplit?: boolean;
   splitWith?: string | null;
+  splitAmount?: number | null;
 };
 
 /* ---------- Reads ---------- */
@@ -40,7 +44,11 @@ const values = (input: FixedItemUpdate) => ({
   ...(input.isEstimate === undefined ? {} : { isEstimate: input.isEstimate }),
   ...(input.isSplit === undefined
     ? {}
-    : { isSplit: input.isSplit, splitWith: input.splitWith ?? null }),
+    : {
+        isSplit: input.isSplit,
+        splitWith: input.splitWith ?? null,
+        splitAmountCents: input.splitAmount ?? null,
+      }),
   ...(input.matchKeywords === undefined
     ? {}
     : { matchKeywords: cleanKeywords(input.matchKeywords) }),

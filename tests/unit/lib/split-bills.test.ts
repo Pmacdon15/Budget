@@ -71,8 +71,8 @@ describe("split bills in the month's totals", () => {
     };
     const old = { ...rent, endMonth: "2026-12" };
     const january = { ...share, month: "2027-01" };
-    const { netCents } = billShares("2027-01", [old, raised], [january]);
-    expect(netCents.get("rent-2027")).toBe(2_100_00 - 780_00);
+    const { bills } = billShares("2027-01", [old, raised], [january]);
+    expect(bills.get("rent-2027")?.netCents).toBe(2_100_00 - 780_00);
   });
 
   it("keeps a share for a bill that isn't running as take-home", () => {
@@ -82,19 +82,65 @@ describe("split bills in the month's totals", () => {
   });
 });
 
+describe("a bill's expected split amount", () => {
+  const expecting = { ...rent, splitAmountCents: 780_00 };
+
+  it("counts only the user's part before the share arrives", () => {
+    const totals = totalsFor("2026-12", [expecting], [pay], []);
+    expect(totals.fixedCents).toBe(1_220_00);
+    expect(totals.incomeCents).toBe(3_000_00);
+    expect(billShares("2026-12", [expecting], []).bills.get("rent")).toEqual({
+      netCents: 1_220_00,
+      coveredCents: 780_00,
+      receivedCents: 0,
+      expectedCents: 780_00,
+    });
+  });
+
+  it("doesn't count the share twice once it arrives", () => {
+    const totals = totalsFor("2026-12", [expecting], [pay, share], []);
+    expect(totals.fixedCents).toBe(1_220_00);
+    expect(totals.incomeCents).toBe(3_000_00);
+  });
+
+  it("takes off what was sent when it's more than expected", () => {
+    const more = { ...share, amountCents: 1_000_00 };
+    const totals = totalsFor("2026-12", [expecting], [pay, more], []);
+    expect(totals.fixedCents).toBe(1_000_00);
+    expect(totals.incomeCents).toBe(3_000_00);
+  });
+
+  it("still expects the rest when less was sent", () => {
+    const less = { ...share, amountCents: 500_00 };
+    const totals = totalsFor("2026-12", [expecting], [pay, less], []);
+    expect(totals.fixedCents).toBe(1_220_00);
+    expect(totals.incomeCents).toBe(3_000_00);
+  });
+
+  it("is ignored once the bill isn't split", () => {
+    const off = { ...expecting, isSplit: false };
+    expect(totalsFor("2026-12", [off], [], []).fixedCents).toBe(2_000_00);
+  });
+});
+
 describe("splitBillsIn", () => {
   it("lists only split bills active that month", () => {
     const ended = { ...rent, id: "old", endMonth: "2026-06" };
     expect(splitBillsIn([rent, phone, ended], "2026-12")).toEqual([
-      { id: "rent", name: "Rent", splitWith: "Becca" },
+      { id: "rent", name: "Rent", splitWith: "Becca", splitAmountCents: null },
     ]);
   });
 });
 
 describe("suggestSplitBill", () => {
   const bills = [
-    { id: "rent", name: "Rent", splitWith: "Becca Robb" },
-    { id: "net", name: "Internet", splitWith: "Sam" },
+    {
+      id: "rent",
+      name: "Rent",
+      splitWith: "Becca Robb",
+      splitAmountCents: null,
+    },
+    { id: "net", name: "Internet", splitWith: "Sam", splitAmountCents: null },
   ];
 
   it("matches the payer or label by every word of who it's split with", () => {
@@ -104,10 +150,23 @@ describe("suggestSplitBill", () => {
     expect(suggestSplitBill(bills, "SAM LEE", "Sam Lee")).toBe("net");
   });
 
+  it("falls back to an amount equal to a bill's expected share", () => {
+    const priced = [
+      { ...bills[0], splitWith: null, splitAmountCents: 780_00 },
+      { ...bills[1], splitAmountCents: 50_00 },
+    ];
+    expect(suggestSplitBill(priced, "SOMEONE", "Someone", 780_00)).toBe("rent");
+    expect(suggestSplitBill(priced, "SOMEONE", "Someone", 1_00)).toBeNull();
+  });
+
   it("suggests nothing for a stranger, or a bill with no name", () => {
     expect(suggestSplitBill(bills, "DRIFT LANDSCAPING", "Drift")).toBeNull();
     expect(
-      suggestSplitBill([{ id: "x", name: "X", splitWith: null }], "A", "A"),
+      suggestSplitBill(
+        [{ id: "x", name: "X", splitWith: null, splitAmountCents: null }],
+        "A",
+        "A",
+      ),
     ).toBeNull();
   });
 });

@@ -96,6 +96,12 @@ export const fixedItemSchema = z.object({
     .max(120, "Keep the name shorter")
     .optional()
     .transform((v) => (v === undefined ? undefined : v || null)),
+  /** What the other person pays each month, e.g. "780". Optional. */
+  splitAmount: z
+    .string()
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v.trim() ? v : null))
+    .pipe(money.nullable().optional()),
   /** Comma-separated names the charge shows up under, e.g. "Google Play, Google One". */
   matchKeywords: z
     .string()

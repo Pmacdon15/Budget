@@ -171,7 +171,12 @@ function PendingIncomeRow({
   fixed: FixedItem[];
 }) {
   const splitBills = splitBillsIn(fixed, item.receivedOn.slice(0, 7));
-  const suggested = suggestSplitBill(splitBills, item.payer, item.label);
+  const suggested = suggestSplitBill(
+    splitBills,
+    item.payer,
+    item.label,
+    item.amountCents,
+  );
   const suggestedName = splitBills.find((b) => b.id === suggested)?.name;
   return (
     <Card size="sm">

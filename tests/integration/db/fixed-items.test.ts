@@ -38,6 +38,7 @@ describe("db/fixed-items", () => {
       seriesId: item.id,
       isSplit: false,
       splitWith: null,
+      splitAmountCents: null,
     });
   });
 
