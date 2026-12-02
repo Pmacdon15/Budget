@@ -9,11 +9,18 @@
  * A Route Handler rather than a Server Action because a Server Action's body
  * is capped at 1MB, while a Vercel function takes about 4.5MB.
  *
- * Form fields: `expenseId` and `file`.
+ * It also takes a take-home entry's pay stub: with `incomeId` instead of
+ * `expenseId`, the file replaces that entry's receipt the same way.
+ *
+ * Form fields: `expenseId` (or `incomeId`) and `file`.
  */
 
 import { auth } from "@clerk/nextjs/server";
-import { UploadError, uploadExpenseReceipt } from "@/dal/receipt-uploads";
+import {
+  UploadError,
+  uploadExpenseReceipt,
+  uploadIncomeReceipt,
+} from "@/dal/receipt-uploads";
 import { MAX_UPLOAD_BYTES } from "@/lib/receipt-files";
 import { idSchema } from "@/lib/schemas";
 
@@ -30,8 +37,18 @@ export async function POST(request: Request) {
   } catch {
     return error("Couldn't read the upload.", 400);
   }
-  const expenseId = idSchema.safeParse(form.get("expenseId"));
-  if (!expenseId.success) return error("That expense wasn't found.", 404);
+  const forIncome = form.has("incomeId");
+  const targetId = idSchema.safeParse(
+    form.get(forIncome ? "incomeId" : "expenseId"),
+  );
+  if (!targetId.success) {
+    return error(
+      forIncome
+        ? "That take-home entry wasn't found."
+        : "That expense wasn't found.",
+      404,
+    );
+  }
 
   const file = form.get("file");
   if (!(file instanceof Blob) || file.size === 0) {
@@ -42,11 +59,14 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = await uploadExpenseReceipt(userId, expenseId.data, {
+    const upload = {
       bytes: new Uint8Array(await file.arrayBuffer()),
       name: file instanceof File ? file.name : "",
       type: file.type,
-    });
+    };
+    const result = forIncome
+      ? await uploadIncomeReceipt(userId, targetId.data, upload)
+      : await uploadExpenseReceipt(userId, targetId.data, upload);
     return Response.json(result, {
       headers: { "Cache-Control": "private, no-store" },
     });

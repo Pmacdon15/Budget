@@ -17,6 +17,11 @@ vi.mock("@/actions/recurring-income", () => ({
   unskipRecurringIncome: vi.fn(),
 }));
 
+// The pay stub upload refreshes the page through a server action.
+vi.mock("@/actions/expenses", () => ({
+  refreshAfterReceiptUpload: vi.fn(async () => undefined),
+}));
+
 const ID = "11111111-1111-4111-8111-111111111111";
 
 const item = (
@@ -108,13 +113,82 @@ describe("RecurringIncomeRow", () => {
   });
 
   it("shows an added month without the add buttons", () => {
-    row({ state: "added", amountCents: 231_045 });
+    row({
+      state: "added",
+      amountCents: 231_045,
+      incomeId: "22222222-2222-4222-8222-222222222222",
+      receivedOn: null,
+      receiptId: null,
+      receiptKind: null,
+    });
     expect(
       screen.getByText("Added $2,310.45 · usually $2,500.00"),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Skip" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("offers to add a pay stub once added, and opens one it has", () => {
+    const added = {
+      state: "added" as const,
+      amountCents: 250_000,
+      incomeId: "22222222-2222-4222-8222-222222222222",
+      receivedOn: "2026-10-15",
+    };
+    const { unmount } = row({ ...added, receiptId: null, receiptKind: null });
+    expect(
+      screen.getByRole("button", { name: "Add pay stub" }),
+    ).toBeInTheDocument();
+    unmount();
+
+    row({
+      ...added,
+      receiptId: "33333333-3333-4333-8333-333333333333",
+      receiptKind: "pdf",
+    });
+    expect(
+      screen.queryByRole("button", { name: "Add pay stub" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "View receipt PDF for Paycheque" }),
+    ).toHaveAttribute(
+      "href",
+      "/api/receipts/33333333-3333-4333-8333-333333333333/file",
+    );
+  });
+
+  it("adds a pay stub with a different amount", async () => {
+    vi.mocked(actions.recordRecurringIncome).mockResolvedValue({
+      ok: true,
+      incomeId: "22222222-2222-4222-8222-222222222222",
+    });
+    const fetch = vi.fn(async () =>
+      Response.json({
+        kind: "pdf",
+        reading: { recognised: true, fields: {} },
+        income: { id: "22222222-2222-4222-8222-222222222222", amountCents: 1 },
+      }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    row();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Different amount" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.upload(
+      within(dialog).getByLabelText("Pay stub or invoice"),
+      new File(["%PDF-1.7"], "stub.pdf", { type: "application/pdf" }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Add take-home" }),
+    );
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/receipts/upload");
+    const body = init.body as FormData;
+    expect(body.get("incomeId")).toBe("22222222-2222-4222-8222-222222222222");
+    expect((body.get("file") as File).name).toBe("stub.pdf");
+    vi.unstubAllGlobals();
   });
 
   it("shows an error from the server", async () => {

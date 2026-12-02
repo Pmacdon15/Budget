@@ -19,7 +19,10 @@ import { Label } from "@/components/ui/label";
 import { compressImage } from "@/lib/compress-image";
 import { formatMoney } from "@/lib/money";
 import { receiptKindLabel } from "@/lib/receipt-files";
-import type { UploadResponse } from "@/lib/receipt-upload";
+import type {
+  IncomeUploadResponse,
+  UploadResponse,
+} from "@/lib/receipt-upload";
 import type { Expense } from "@/lib/types";
 import { useSetExpenseAmount } from "@/mutations/expenses";
 
@@ -40,20 +43,38 @@ export function formatForeign(cents: number, currency: string) {
 }
 
 /** Posts the file as this expense's receipt and returns what was read. */
-export async function uploadReceipt(
+export function uploadReceipt(
   expenseId: string,
   file: Blob,
   name: string,
 ): Promise<UploadResponse> {
+  return postUpload<UploadResponse>("expenseId", expenseId, file, name);
+}
+
+/** Posts the file as this take-home entry's pay stub and returns what was read. */
+export function uploadPayStub(
+  incomeId: string,
+  file: Blob,
+  name: string,
+): Promise<IncomeUploadResponse> {
+  return postUpload<IncomeUploadResponse>("incomeId", incomeId, file, name);
+}
+
+async function postUpload<T extends { reading: unknown }>(
+  field: "expenseId" | "incomeId",
+  id: string,
+  file: Blob,
+  name: string,
+): Promise<T> {
   const body = new FormData();
-  body.append("expenseId", expenseId);
+  body.append(field, id);
   body.append("file", file, name);
   const response = await fetch("/api/receipts/upload", {
     method: "POST",
     body,
   });
   const json = (await response.json().catch(() => null)) as
-    | (UploadResponse & { error?: string })
+    | (T & { error?: string })
     | null;
   if (!response.ok || !json || !json.reading) {
     throw new Error(
@@ -68,7 +89,9 @@ export async function uploadReceipt(
  * fits the 3MB limit and the reader gets a size it reads well. Any other
  * file (or a photo the browser can't open) goes up as it is.
  */
-async function prepare(file: File): Promise<{ blob: Blob; name: string }> {
+export async function prepareUpload(
+  file: File,
+): Promise<{ blob: Blob; name: string }> {
   if (file.type.startsWith("image/") && file.type !== "image/svg+xml") {
     try {
       const jpeg = await compressImage(file);
@@ -121,7 +144,7 @@ export function ReceiptUploadDialog({
     setUploading(true);
     setError(null);
     try {
-      const { blob, name } = await prepare(file);
+      const { blob, name } = await prepareUpload(file);
       setResult(await uploadReceipt(expense.id, blob, name));
       // Shows the new receipt link: a server action revalidates the page.
       await refreshAfterReceiptUpload();

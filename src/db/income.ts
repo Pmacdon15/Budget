@@ -64,13 +64,21 @@ export async function selectIncomeReceivedBetween(
   userId: string,
   from: string,
   to: string,
-): Promise<(IncomeEntry & { accountId: string | null })[]> {
+): Promise<
+  (IncomeEntry & {
+    accountId: string | null;
+    /** The repeating paycheque it is, if any. */
+    recurring: { id: string; label: string } | null;
+  })[]
+> {
   const rows = await db()`
     select i.id, i.month, i.label, i.amount_cents, i.received_on, i.payer,
            i.account_id, i.split_bill_id, r.id as receipt_id, r.file_kind,
-           r.image_pathname
+           r.image_pathname, ri.id as recurring_id, ri.label as recurring_label
     from income i
     left join receipts r on r.id = i.receipt_id and r.user_id = i.user_id
+    left join recurring_income ri
+      on ri.id = i.recurring_id and ri.user_id = i.user_id
     where i.user_id = ${userId}
       and coalesce(i.received_on, to_date(i.month || '-01', 'YYYY-MM-DD'))
           between ${from}::date and ${to}::date
@@ -80,6 +88,9 @@ export async function selectIncomeReceivedBetween(
   return rows.map((r) => ({
     ...toIncomeEntry(r),
     accountId: r.account_id ?? null,
+    recurring: r.recurring_id
+      ? { id: String(r.recurring_id), label: String(r.recurring_label) }
+      : null,
   }));
 }
 
@@ -139,4 +150,30 @@ export async function incomeExists(
     select id from income where id = ${id} and user_id = ${userId}
   `;
   return rows.length > 0;
+}
+
+/** One take-home entry's id, label, day and amount, or null when it isn't this user's. */
+export async function selectIncomeById(
+  userId: string,
+  id: string,
+): Promise<{
+  id: string;
+  label: string;
+  month: string;
+  receivedOn: string | null;
+  amountCents: number;
+} | null> {
+  const [row] = await db()`
+    select id, label, month, received_on, amount_cents
+    from income where id = ${id} and user_id = ${userId}
+  `;
+  return row
+    ? {
+        id: String(row.id),
+        label: String(row.label),
+        month: String(row.month),
+        receivedOn: toDateString(row.received_on),
+        amountCents: Number(row.amount_cents),
+      }
+    : null;
 }

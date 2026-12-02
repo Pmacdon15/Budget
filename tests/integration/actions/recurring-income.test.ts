@@ -45,7 +45,7 @@ describe("repeating take-home", () => {
 
   it("adds the usual amount, or a different one, as real take-home", async () => {
     const pay = await startPaycheque();
-    expect(await add(pay.id, "2026-03")).toEqual({ ok: true });
+    expect(await add(pay.id, "2026-03")).toMatchObject({ ok: true });
     expect(
       await recordRecurringIncome({
         recurringId: pay.id,
@@ -53,13 +53,13 @@ describe("repeating take-home", () => {
         amount: "2310.45",
         receivedOn: "2026-04-15",
       }),
-    ).toEqual({ ok: true });
+    ).toMatchObject({ ok: true });
 
     expect(await statusIn("2026-03")).toEqual([
-      { state: "added", amountCents: 250_000 },
+      expect.objectContaining({ state: "added", amountCents: 250_000 }),
     ]);
     expect(await statusIn("2026-04")).toEqual([
-      { state: "added", amountCents: 231_045 },
+      expect.objectContaining({ state: "added", amountCents: 231_045 }),
     ]);
     expect(await takeHomeIn("2026-03")).toBe(250_000);
     expect(await takeHomeIn("2026-04")).toBe(231_045);
@@ -103,9 +103,9 @@ describe("repeating take-home", () => {
   it("clears a skip when that month's deposit is added after all", async () => {
     const pay = await startPaycheque();
     await skipRecurringIncome({ recurringId: pay.id, month: "2026-05" });
-    expect(await add(pay.id, "2026-05", "1200")).toEqual({ ok: true });
+    expect(await add(pay.id, "2026-05", "1200")).toMatchObject({ ok: true });
     expect(await statusIn("2026-05")).toEqual([
-      { state: "added", amountCents: 120_000 },
+      expect.objectContaining({ state: "added", amountCents: 120_000 }),
     ]);
     expect(await rows("select * from recurring_income_skips")).toEqual([]);
   });
@@ -195,7 +195,7 @@ describe("repeating take-home", () => {
         amountCents: 250_000,
         receivedOn: null,
       }),
-    ).toBe(false);
+    ).toBeNull();
     expect(await rows("select * from income")).toEqual([]);
   });
 

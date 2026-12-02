@@ -38,10 +38,22 @@ export function useStopRecurringIncome() {
   });
 }
 
-export function useRecordRecurringIncome() {
+/**
+ * Adds a repeating paycheque's deposit for a month. `afterRecord` runs with
+ * the new take-home entry's id once it's saved, e.g. to upload its pay stub.
+ */
+export function useRecordRecurringIncome(
+  afterRecord?: (incomeId: string) => Promise<void>,
+) {
   return useMutation<void, ActionError, RecordRecurringIncomeFormValues>({
     mutationKey: ["recurring-income", "record"],
-    mutationFn: async (values) => unwrap(await recordRecurringIncome(values)),
+    mutationFn: async (values) => {
+      const result = await recordRecurringIncome(values);
+      unwrap(result);
+      if (afterRecord && result.ok && result.incomeId) {
+        await afterRecord(result.incomeId);
+      }
+    },
   });
 }
 

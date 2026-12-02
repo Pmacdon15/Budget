@@ -10,6 +10,7 @@ import {
   recurringMonthSchema,
 } from "@/lib/recurring-income";
 import { idSchema, monthSchema } from "@/lib/schemas";
+import type { ActionResult } from "@/lib/types";
 
 export async function createRecurringIncome(values: RecurringIncomeFormValues) {
   return runAction(async () => {
@@ -36,12 +37,17 @@ export async function stopRecurringIncome(id: string, fromMonth: string) {
   });
 }
 
+/** Also answers the new take-home entry's id, so a pay stub can be uploaded for it. */
 export async function recordRecurringIncome(
   values: RecordRecurringIncomeFormValues,
-) {
-  return runAction(async () => {
-    await dal.recordRecurringIncome(recordRecurringIncomeSchema.parse(values));
+): Promise<ActionResult & { incomeId?: string }> {
+  let incomeId: string | undefined;
+  const result = await runAction(async () => {
+    incomeId = await dal.recordRecurringIncome(
+      recordRecurringIncomeSchema.parse(values),
+    );
   });
+  return result.ok ? { ...result, incomeId } : result;
 }
 
 export async function skipRecurringIncome(values: {

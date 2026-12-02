@@ -1,8 +1,13 @@
 "use client";
 
-import { Check, Plus, Undo2 } from "lucide-react";
+import { Check, FileUp, Plus, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmAction } from "@/components/forms/confirm-action";
+import {
+  type PayStubEntry,
+  PayStubUploadDialog,
+} from "@/components/pay-stub-upload-dialog";
+import { ReceiptLinks, receiptFileHref } from "@/components/receipt-links";
 import { RowActions } from "@/components/row-actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,7 +23,10 @@ import {
 import { RecordDepositDialog } from "./record-deposit-dialog";
 import { RecurringIncomeDialog } from "./recurring-income-dialog";
 
-/** One repeating paycheque in the selected month: add it, add a different amount, or skip it. */
+/**
+ * One repeating paycheque in the selected month: add it, add a different
+ * amount, or skip it. Once added, its pay stub can be attached or opened.
+ */
 export function RecurringIncomeRow({
   month,
   item,
@@ -54,11 +62,31 @@ export function RecurringIncomeRow({
     );
   const undoSkip = () =>
     unskip.mutate({ recurringId: item.id, month }, { onError });
+  const added = status.state === "added" ? status : null;
+  const entry: PayStubEntry | null = added
+    ? {
+        id: added.incomeId,
+        month,
+        label: item.label,
+        amountCents: added.amountCents,
+        receivedOn: added.receivedOn,
+      }
+    : null;
 
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2">
       <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">{item.label}</p>
+        <div className="flex items-center gap-1.5">
+          <p className="truncate font-medium">{item.label}</p>
+          {added?.receiptId && added.receiptKind ? (
+            <ReceiptLinks
+              href={receiptFileHref(added.receiptId, added.receiptKind)}
+              photoHref={`/api/receipts/${added.receiptId}/image`}
+              kind={added.receiptKind}
+              label={item.label}
+            />
+          ) : null}
+        </div>
         <p className="text-muted-foreground text-xs tabular-nums">
           {status.state === "added"
             ? status.amountCents === item.amountCents
@@ -99,13 +127,40 @@ export function RecurringIncomeRow({
             <Undo2 /> Undo skip
           </Button>
         ) : (
-          <Badge variant="secondary">
-            <Check /> Added
-          </Badge>
+          <>
+            <Badge variant="secondary">
+              <Check /> Added
+            </Badge>
+            {entry && !added?.receiptId ? (
+              <PayStubUploadDialog
+                entry={entry}
+                trigger={
+                  <Button size="sm" variant="outline">
+                    <FileUp /> Add pay stub
+                  </Button>
+                }
+              />
+            ) : null}
+          </>
         )}
         <RowActions
           label={item.label}
           deleteLabel="Stop repeating"
+          extra={
+            entry && added?.receiptId
+              ? {
+                  label: "Replace pay stub",
+                  icon: <FileUp />,
+                  render: (trigger) => (
+                    <PayStubUploadDialog
+                      entry={entry}
+                      hasReceipt
+                      trigger={trigger}
+                    />
+                  ),
+                }
+              : undefined
+          }
           renderEdit={(trigger) => (
             <RecurringIncomeDialog
               month={month}
