@@ -238,6 +238,18 @@ describe("server instructions", () => {
       "only count money that came in as income",
       /Only money that came in is income/,
     ],
+    [
+      "record a pay stub's net pay as income",
+      /Pay stubs: the amount is the net pay deposited/,
+    ],
+    [
+      "label emails it added",
+      /apply the label "Added to Budget" to that email/,
+    ],
+    [
+      "never label an email that saved nothing",
+      /Never label an email you skipped, one that saved nothing/,
+    ],
   ])("tell the AI to %s", (_rule, pattern) => {
     expect(MCP_INSTRUCTIONS).toMatch(pattern);
   });
