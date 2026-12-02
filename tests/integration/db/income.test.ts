@@ -24,7 +24,12 @@ describe("db/income", () => {
     });
     const found = await selectIncomeBetween("user_a", "2026-10", "2026-10");
     // Typed-in entries have no payer or receipt.
-    const none = { payer: null, receiptId: null, receiptKind: null };
+    const none = {
+      payer: null,
+      receiptId: null,
+      receiptKind: null,
+      splitBillId: null,
+    };
     expect(found).toEqual([
       { id: expect.any(String), ...values, ...none },
       {

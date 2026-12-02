@@ -17,6 +17,10 @@ export type FixedItem = {
   isEstimate?: boolean;
   /** Ties the rows one bill is split into when its amount changes. */
   seriesId?: string;
+  /** Shared with someone who sends their share (rent with a roommate). */
+  isSplit?: boolean;
+  /** Who pays the other share, as their e-Transfers name them. */
+  splitWith?: string | null;
 };
 
 export type IncomeEntry = {
@@ -30,6 +34,11 @@ export type IncomeEntry = {
   /** The receipt it came with (e.g. the e-Transfer email), if any. */
   receiptId?: string | null;
   receiptKind?: ReceiptKind | null;
+  /**
+   * Someone's share of this split bill (its series id): it pays the bill down
+   * instead of counting as take-home.
+   */
+  splitBillId?: string | null;
 };
 
 export type Expense = {

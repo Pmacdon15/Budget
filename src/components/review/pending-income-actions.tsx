@@ -1,21 +1,52 @@
 "use client";
 
-import { Check } from "lucide-react";
+import { Check, ChevronDown, Split } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmAction } from "@/components/forms/confirm-action";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import type { PendingIncome } from "@/lib/pending-income";
+import type { SplitBillOption } from "@/lib/split-bills";
 import {
   useApprovePendingIncome,
   useRejectPendingIncome,
 } from "@/mutations/pending-income";
 
-/** Approve adds it to take-home; Reject throws it away. */
-export function PendingIncomeActions({ item }: { item: PendingIncome }) {
+/**
+ * Approve adds it to take-home; Reject throws it away. With split bills (rent
+ * shared with a roommate), it can instead be marked as that bill's split: the
+ * other person's share, which lowers the bill rather than counting as income.
+ */
+export function PendingIncomeActions({
+  item,
+  splitBills = [],
+  suggestedBillId = null,
+}: {
+  item: PendingIncome;
+  /** The user's split bills active in the item's month. */
+  splitBills?: SplitBillOption[];
+  /** The split bill whose payer this looks like, to put first. */
+  suggestedBillId?: string | null;
+}) {
   const approve = useApprovePendingIncome();
   const reject = useRejectPendingIncome();
+  const markSplit = (bill: SplitBillOption) =>
+    approve.mutate(
+      { id: item.id, splitBillId: bill.id },
+      {
+        onSuccess: () => toast.success(`Marked as ${bill.name} split`),
+        onError: (error) => toast.error(error.message),
+      },
+    );
+  const suggested = splitBills.find((b) => b.id === suggestedBillId);
+
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex flex-wrap items-center gap-1">
       <ConfirmAction
         trigger={
           <Button size="sm" variant="ghost">
@@ -29,8 +60,48 @@ export function PendingIncomeActions({ item }: { item: PendingIncome }) {
         mutation={reject}
         variables={item.id}
       />
+      {splitBills.length === 1 && splitBills[0] ? (
+        <Button
+          size="sm"
+          variant={suggested ? "default" : "outline"}
+          disabled={approve.isPending}
+          onClick={() => splitBills[0] && markSplit(splitBills[0])}
+        >
+          <Split /> {splitBills[0].name} split
+        </Button>
+      ) : splitBills.length > 1 ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                size="sm"
+                variant={suggested ? "default" : "outline"}
+                disabled={approve.isPending}
+              >
+                <Split /> {suggested ? `${suggested.name} split` : "Bill split"}
+                <ChevronDown />
+              </Button>
+            }
+          />
+          <DropdownMenuContent align="end">
+            {[...splitBills]
+              .sort(
+                (a, b) =>
+                  Number(b.id === suggestedBillId) -
+                  Number(a.id === suggestedBillId),
+              )
+              .map((bill) => (
+                <DropdownMenuItem key={bill.id} onClick={() => markSplit(bill)}>
+                  {bill.name} split
+                  {bill.splitWith ? ` (${bill.splitWith})` : ""}
+                </DropdownMenuItem>
+              ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
       <Button
         size="sm"
+        variant={suggested ? "outline" : "default"}
         disabled={approve.isPending}
         onClick={() =>
           approve.mutate(item.id, {

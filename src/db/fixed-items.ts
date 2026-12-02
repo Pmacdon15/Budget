@@ -18,6 +18,9 @@ export type FixedItemMatchValues = {
   merchant?: string | null;
   matchKeywords?: string[];
   isEstimate?: boolean;
+  /** Shared with someone who sends their share. Left out keeps what it was. */
+  isSplit?: boolean;
+  splitWith?: string | null;
 };
 
 const toFixedItem = (r: Row): FixedItem => ({
@@ -34,6 +37,8 @@ const toFixedItem = (r: Row): FixedItem => ({
     : [],
   isEstimate: Boolean(r.is_estimate),
   seriesId: String(r.series_id ?? r.id),
+  isSplit: Boolean(r.is_split),
+  splitWith: r.split_with ?? null,
 });
 
 export async function selectFixedItems(userId: string): Promise<FixedItem[]> {
@@ -42,7 +47,8 @@ export async function selectFixedItems(userId: string): Promise<FixedItem[]> {
   cacheLife("minutes");
   const rows = await db()`
     select id, name, category, amount_cents, due_day, start_month, end_month,
-           merchant, match_keywords, is_estimate, series_id
+           merchant, match_keywords, is_estimate, series_id,
+           is_split, split_with
     from fixed_items
     where user_id = ${userId}
     order by start_month desc, name asc
@@ -56,7 +62,8 @@ export async function selectFixedItem(
 ): Promise<FixedItem | null> {
   const [row] = await db()`
     select id, name, category, amount_cents, due_day, start_month, end_month,
-           merchant, match_keywords, is_estimate, series_id
+           merchant, match_keywords, is_estimate, series_id,
+           is_split, split_with
     from fixed_items
     where id = ${id} and user_id = ${userId}
   `;
@@ -74,7 +81,8 @@ export async function selectFixedItemInMonth(
 ): Promise<FixedItem | null> {
   const [row] = await db()`
     select f.id, f.name, f.category, f.amount_cents, f.due_day, f.start_month,
-           f.end_month, f.merchant, f.match_keywords, f.is_estimate, f.series_id
+           f.end_month, f.merchant, f.match_keywords, f.is_estimate, f.series_id,
+           f.is_split, f.split_with
     from fixed_items f
     join fixed_items picked on picked.id = ${id} and picked.user_id = ${userId}
     where f.user_id = ${userId}
@@ -96,11 +104,12 @@ export async function insertFixedItem(
   const [row] = await db()`
     insert into fixed_items (user_id, name, category, amount_cents, due_day,
                              start_month, end_month, merchant, match_keywords,
-                             is_estimate)
+                             is_estimate, is_split, split_with)
     values (${userId}, ${values.name}, ${values.category}, ${values.amountCents},
             ${values.dueDay}, ${values.startMonth}, ${values.endMonth ?? null},
             ${values.merchant ?? null}, ${values.matchKeywords ?? []}::text[],
-            ${values.isEstimate ?? false})
+            ${values.isEstimate ?? false}, ${values.isSplit ?? false},
+            ${values.isSplit ? (values.splitWith ?? null) : null})
     returning id
   `;
   return String(row?.id);
@@ -120,7 +129,11 @@ export async function updateFixedItemValues(
         match_keywords = case when ${values.matchKeywords !== undefined}
                               then ${values.matchKeywords ?? []}::text[]
                               else match_keywords end,
-        is_estimate = coalesce(${values.isEstimate ?? null}::boolean, is_estimate)
+        is_estimate = coalesce(${values.isEstimate ?? null}::boolean, is_estimate),
+        is_split = coalesce(${values.isSplit ?? null}::boolean, is_split),
+        split_with = case when ${values.isSplit !== undefined}
+                          then ${values.isSplit ? (values.splitWith ?? null) : null}::text
+                          else split_with end
     where id = ${id} and user_id = ${userId}
   `;
 }
@@ -153,7 +166,8 @@ export async function splitFixedItem(
       replacement as (
         insert into fixed_items (user_id, name, category, amount_cents, due_day,
                                  start_month, end_month, merchant,
-                                 match_keywords, is_estimate, series_id)
+                                 match_keywords, is_estimate, series_id,
+                                 is_split, split_with)
         select ${userId}, ${replacement.name}, ${replacement.category},
                ${replacement.amountCents}, ${replacement.dueDay},
                ${replacement.startMonth}, ${replacement.endMonth},
@@ -163,7 +177,11 @@ export async function splitFixedItem(
                     then ${replacement.matchKeywords ?? []}::text[]
                     else old.match_keywords end,
                coalesce(${replacement.isEstimate ?? null}::boolean, old.is_estimate),
-               coalesce(old.series_id, old.id)
+               coalesce(old.series_id, old.id),
+               coalesce(${replacement.isSplit ?? null}::boolean, old.is_split),
+               case when ${replacement.isSplit !== undefined}
+                    then ${replacement.isSplit ? (replacement.splitWith ?? null) : null}::text
+                    else old.split_with end
         from old
         returning id
       ),

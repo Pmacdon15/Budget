@@ -176,6 +176,12 @@ async function FixedBills({ month: monthPromise }: { month: Promise<string> }) {
                           {item.isEstimate ? (
                             <Badge variant="outline">Estimate</Badge>
                           ) : null}
+                          {item.isSplit ? (
+                            <Badge variant="outline">
+                              Split
+                              {item.splitWith ? ` with ${item.splitWith}` : ""}
+                            </Badge>
+                          ) : null}
                         </div>
                         <div className="mt-0.5 text-muted-foreground text-xs">
                           Since {monthLabel(item.startMonth, "short")}

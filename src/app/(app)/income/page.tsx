@@ -16,6 +16,7 @@ import {
   StatCardSkeleton,
   TextSkeleton,
 } from "@/components/skeletons";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -264,7 +265,7 @@ async function Trend({ month }: MonthProp) {
 
 async function Deposits({ month }: MonthProp) {
   const m = await month;
-  const [{ income }, suggestion] = await Promise.all([
+  const [{ income, fixedItems }, suggestion] = await Promise.all([
     getMonthOverview(m),
     suggestionFor(),
   ]);
@@ -289,6 +290,9 @@ async function Deposits({ month }: MonthProp) {
     );
   }
 
+  const billName = (seriesId: string) =>
+    fixedItems.find((f) => (f.seriesId ?? f.id) === seriesId)?.name ?? "Bill";
+
   return (
     <ul className="divide-y">
       {income.map((entry) => (
@@ -303,6 +307,11 @@ async function Deposits({ month }: MonthProp) {
                   kind={entry.receiptKind}
                   label={entry.label}
                 />
+              ) : null}
+              {entry.splitBillId ? (
+                <Badge variant="outline">
+                  {billName(entry.splitBillId)} split
+                </Badge>
               ) : null}
             </div>
             <div className="text-muted-foreground text-xs">

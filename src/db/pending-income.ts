@@ -200,7 +200,9 @@ export async function isDepositAccount(
 
 /**
  * Turns the item into a take-home entry for its month and removes it from
- * review, in one statement, so approving twice can never save it twice. An
+ * review, in one statement, so approving twice can never save it twice.
+ * With `splitBillSeriesId` the entry is that split bill's share: it pays the
+ * bill down instead of counting as take-home. An
  * attached receipt becomes a receipts row linked to the entry. The entry goes
  * into the item's account, or the primary chequing account when it names
  * none (or that account was deleted). Returns null when no row matched
@@ -209,6 +211,7 @@ export async function isDepositAccount(
 export async function approvePendingIncome(
   userId: string,
   id: string,
+  splitBillSeriesId: string | null = null,
 ): Promise<{ incomeId: string } | null> {
   const rows = await db()`
     with taken as (
@@ -247,11 +250,12 @@ export async function approvePendingIncome(
     ),
     saved as (
       insert into income (user_id, month, label, amount_cents, received_on,
-                          receipt_id, account_id, payer, source)
+                          receipt_id, account_id, payer, source,
+                          split_bill_id)
       select user_id, month, label, amount_cents, received_on,
              (select id from saved_receipt limit 1),
              (select id from target_account),
-             payer, source
+             payer, source, ${splitBillSeriesId}::uuid
       from taken
       returning id
     )

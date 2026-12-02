@@ -7,10 +7,20 @@ import {
 } from "@/actions/pending-income";
 import { type ActionError, unwrap } from "@/mutations/action-error";
 
+/** The item's id, or the id and the split bill it is a share of. */
+export type ApproveIncomeVariables =
+  | string
+  | { id: string; splitBillId: string };
+
 export function useApprovePendingIncome() {
-  return useMutation<void, ActionError, string>({
+  return useMutation<void, ActionError, ApproveIncomeVariables>({
     mutationKey: ["pending-income", "approve"],
-    mutationFn: async (id) => unwrap(await approvePendingIncome(id)),
+    mutationFn: async (variables) =>
+      unwrap(
+        typeof variables === "string"
+          ? await approvePendingIncome(variables)
+          : await approvePendingIncome(variables.id, variables.splitBillId),
+      ),
   });
 }
 

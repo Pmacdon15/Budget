@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { centsToInput } from "@/lib/money";
 import { monthLabel } from "@/lib/month";
@@ -20,6 +21,7 @@ export function FixedItemDialog({
 }) {
   const editing = Boolean(item);
   const mutation = useSaveFixedItem(item?.id);
+  const [isSplit, setIsSplit] = useState(item?.isSplit ?? false);
 
   return (
     <FormDialog
@@ -88,6 +90,32 @@ export function FixedItemDialog({
         />
         The amount is an estimate
       </label>
+      <input type="hidden" name="isSplit" value="off" />
+      <label className="flex cursor-pointer items-center gap-2 font-medium text-sm">
+        <input
+          type="checkbox"
+          name="isSplit"
+          className="size-4 accent-primary"
+          checked={isSplit}
+          onChange={(e) => setIsSplit(e.target.checked)}
+        />
+        I split this bill with someone
+      </label>
+      {isSplit ? (
+        <Field
+          label="Split with"
+          htmlFor="fixed-split-with"
+          hint="Optional. Who sends you their share, as their e-Transfers name them. Their payments can then be marked as this bill's split on the Review page, so they lower the bill instead of counting as take-home."
+        >
+          <Input
+            id="fixed-split-with"
+            name="splitWith"
+            placeholder="Roommate's name"
+            defaultValue={item?.splitWith ?? ""}
+          />
+          <FieldError name="splitWith" />
+        </Field>
+      ) : null}
       <Field
         label="Shows up as"
         htmlFor="fixed-keywords"
