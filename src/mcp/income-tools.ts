@@ -1,7 +1,7 @@
 import "server-only";
 import { recurringMatchFor } from "@/dal/pending-income";
 import { selectAccounts } from "@/db/accounts";
-import { selectIncomeReceivedBetween } from "@/db/income";
+import { selectIncomeById, selectIncomeReceivedBetween } from "@/db/income";
 import {
   insertPendingIncome,
   isDepositAccount,
@@ -9,14 +9,20 @@ import {
   selectIncomeReceiptSourceMatch,
   selectPendingIncomeList,
 } from "@/db/pending-income";
+import {
+  selectRecurringBetween,
+  selectRecurringCandidates,
+} from "@/db/recurring-income";
 import { today } from "@/lib/month";
 import { toCents } from "@/lib/pending-expenses";
 import {
   type AddIncomeInput,
   addIncomeInputSchema,
+  type IncomeDuplicateMatch,
   incomeDuplicateMessage,
   listIncomeInputSchema,
 } from "@/lib/pending-income";
+import { recordedRecurringFor } from "@/lib/recurring-income";
 import {
   EMAIL_LABEL,
   friendly,
@@ -45,6 +51,32 @@ function daysAgo(date: string, days: number) {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() - days);
   return d.toISOString().slice(0, 10);
+}
+
+/**
+ * The repeating paycheque this pay looks like, when that paycheque was
+ * already recorded this month by a real deposit (e.g. its pay stub arriving
+ * after the bank alert): the saved entry, shaped as a duplicate match.
+ */
+async function recordedPaychequeMatch(
+  userId: string,
+  input: AddIncomeInput,
+  amountCents: number,
+): Promise<IncomeDuplicateMatch | null> {
+  const recorded = recordedRecurringFor(
+    await selectRecurringCandidates(userId, input.date.slice(0, 7)),
+    { payer: input.payer, label: input.label ?? input.payer, amountCents },
+  );
+  if (!recorded) return null;
+  const entry = await selectIncomeById(userId, recorded.incomeId);
+  if (!entry) return null;
+  return {
+    kind: "income",
+    id: entry.id,
+    label: entry.label,
+    receivedOn: entry.receivedOn ?? `${entry.month}-01`,
+    amountCents: entry.amountCents,
+  };
 }
 
 export function addIncome(
@@ -84,10 +116,15 @@ async function addIncomeFor(
       )) ??
       (prepared
         ? await selectIncomeReceiptSourceMatch(caller.userId, prepared.source)
-        : null);
+        : null) ??
+      (await recordedPaychequeMatch(caller.userId, input, amountCents));
     if (match) {
+      const attach =
+        match.kind === "income"
+          ? `attach_receipt with income_id "${match.id}"`
+          : `attach_receipt with pending_id "${match.id}"`;
       return {
-        summary: `${incomeDuplicateMessage(match)} Nothing was saved. Ask the user whether this is the same payment. Only if they say it's a separate one, call add_income again with allow_duplicate: true.`,
+        summary: `${incomeDuplicateMessage(match)} Nothing was saved. Ask the user whether this is the same payment. If it is and what you have is its pay stub, invoice or a fuller copy than the one saved (a pay stub is better than a deposit alert or bank statement), call ${attach} with it instead, so the pay keeps that copy. Only if they say it's a separate one, call add_income again with allow_duplicate: true.`,
         data: {
           status: "possible_duplicate",
           match: {
@@ -161,10 +198,11 @@ export async function listIncome(
       isError: true,
     };
   }
-  const [saved, pending, accounts] = await Promise.all([
+  const [saved, pending, accounts, repeating] = await Promise.all([
     selectIncomeReceivedBetween(caller.userId, from, to),
     selectPendingIncomeList(caller.userId),
     selectAccounts(caller.userId),
+    selectRecurringBetween(caller.userId, from.slice(0, 7), to.slice(0, 7)),
   ]);
   const accountName = new Map(accounts.map((a) => [a.id, a.name]));
   const waiting = pending.filter(
@@ -183,8 +221,18 @@ export async function listIncome(
         payer: i.payer ?? null,
         amount: dollars(i.amountCents),
         account: i.accountId ? (accountName.get(i.accountId) ?? null) : null,
+        repeating: i.recurring?.label ?? null,
         has_receipt: Boolean(i.receiptId),
         ...(i.receiptId ? { receipt_kind: i.receiptKind ?? "details" } : {}),
+      })),
+      // Paycheques the user expects monthly: an added month is a take-home
+      // entry above (attach its pay stub by income_id); an expected one isn't
+      // recorded yet (add_income it, with the pay stub as receipt).
+      repeating: repeating.map((r) => ({
+        label: r.label,
+        usual_amount: dollars(r.amountCents),
+        added_months: r.addedMonths,
+        skipped_months: r.skippedMonths,
       })),
       pending_review: waiting.map((p) => ({
         id: p.id,

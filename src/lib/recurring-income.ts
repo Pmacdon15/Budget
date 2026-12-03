@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ReceiptKind } from "@/lib/receipt-files";
 import { idSchema, incomeSchema, monthSchema } from "@/lib/schemas";
 
 /*
@@ -49,7 +50,16 @@ export type RecurringIncome = {
 /** Where a repeating paycheque stands in one month. */
 export type RecurringIncomeStatus =
   | { state: "expected" }
-  | { state: "added"; amountCents: number }
+  | {
+      state: "added";
+      amountCents: number;
+      /** The take-home entry it became that month. */
+      incomeId: string;
+      receivedOn: string | null;
+      /** Its pay stub (or deposit email), if any. */
+      receiptId: string | null;
+      receiptKind: ReceiptKind | null;
+    }
   | { state: "skipped" };
 
 export type RecurringIncomeForMonth = RecurringIncome & {
@@ -99,7 +109,8 @@ export type RecurringCandidate = {
   /**
    * The take-home entry already added for it that month, if any.
    * `placeholder` is true when that entry was added by hand from the
-   * Repeating card (no account, no receipt), so a real deposit can fill it in.
+   * Repeating card (no account, no payer: a pay stub the user attached
+   * doesn't count), so a real deposit can fill it in.
    */
   added: { incomeId: string; placeholder: boolean } | null;
 };
@@ -164,6 +175,33 @@ function sharesName(a: string, b: string): boolean {
 const closeAmount = (expected: number, actual: number) =>
   Math.abs(expected - actual) <= Math.round(expected * 0.25);
 
+type Deposit = { payer: string | null; label: string; amountCents: number };
+
+/**
+ * Of `candidates`, the one paycheque a deposit is: one whose name the
+ * deposit's payer or label shares, at an amount within 25%; failing that,
+ * one at exactly the same amount. Null unless exactly one fits.
+ */
+function pickRecurring(
+  candidates: RecurringCandidate[],
+  deposit: Deposit,
+): RecurringCandidate | null {
+  const said = `${deposit.payer ?? ""} ${deposit.label}`;
+  const byName = candidates.filter(
+    (c) =>
+      sharesName(c.label, said) &&
+      closeAmount(c.amountCents, deposit.amountCents),
+  );
+  const byAmount = candidates.filter(
+    (c) => c.amountCents === deposit.amountCents,
+  );
+  return byName.length === 1
+    ? (byName[0] ?? null)
+    : byName.length === 0 && byAmount.length === 1
+      ? (byAmount[0] ?? null)
+      : null;
+}
+
 /**
  * The repeating paycheque a deposit is, like a fixed bill matched by its
  * payment. A paycheque whose name the deposit's payer or label shares, at an
@@ -173,26 +211,35 @@ const closeAmount = (expected: number, actual: number) =>
  */
 export function matchRecurringIncome(
   candidates: RecurringCandidate[],
-  deposit: { payer: string | null; label: string; amountCents: number },
+  deposit: Deposit,
 ): RecurringMatch | null {
-  const open = candidates.filter((c) => !c.added || c.added.placeholder);
-  const said = `${deposit.payer ?? ""} ${deposit.label}`;
-  const byName = open.filter(
-    (c) =>
-      sharesName(c.label, said) &&
-      closeAmount(c.amountCents, deposit.amountCents),
+  const pick = pickRecurring(
+    candidates.filter((c) => !c.added || c.added.placeholder),
+    deposit,
   );
-  const byAmount = open.filter((c) => c.amountCents === deposit.amountCents);
-  const pick =
-    byName.length === 1
-      ? byName[0]
-      : byName.length === 0 && byAmount.length === 1
-        ? byAmount[0]
-        : null;
   if (!pick) return null;
   return {
     recurringId: pick.id,
     label: pick.label,
     mergeIntoIncomeId: pick.added?.incomeId ?? null,
   };
+}
+
+/**
+ * The repeating paycheque a deposit (or its pay stub) looks like when that
+ * paycheque was already recorded this month by a real deposit: the same pay
+ * seen again, e.g. the pay stub for a deposit a bank alert already added.
+ * Returns that take-home entry, or null.
+ */
+export function recordedRecurringFor(
+  candidates: RecurringCandidate[],
+  deposit: Deposit,
+): { incomeId: string; label: string } | null {
+  const pick = pickRecurring(
+    candidates.filter((c) => c.added && !c.added.placeholder),
+    deposit,
+  );
+  return pick?.added
+    ? { incomeId: pick.added.incomeId, label: pick.label }
+    : null;
 }

@@ -20,9 +20,14 @@ import { selectPhotosInUse } from "@/db/receipt-cleanup";
 import { selectPendingReceiptFile } from "@/db/receipt-files";
 import { selectReceiptLibrary } from "@/db/receipt-library";
 import { today } from "@/lib/month";
-import { putReceiptFile } from "@/lib/receipt-store";
+import { deleteReceiptImage, putReceiptFile } from "@/lib/receipt-store";
 import { addIncome, listIncome } from "@/mcp/income-tools";
-import { addExpense, type McpCaller, syncBankBalance } from "@/mcp/tools";
+import {
+  addExpense,
+  attachReceipt,
+  type McpCaller,
+  syncBankBalance,
+} from "@/mcp/tools";
 import { signInAs } from "../../helpers/auth";
 import { rows } from "../../helpers/test-db";
 
@@ -441,7 +446,9 @@ describe("a deposit that is a repeating paycheque", () => {
     expect(await november()).toHaveLength(1);
     expect(
       (await getRecurringIncomeForMonth("2026-11")).map((i) => i.status),
-    ).toEqual([{ state: "added", amountCents: 163_973 }]);
+    ).toEqual([
+      expect.objectContaining({ state: "added", amountCents: 163_973 }),
+    ]);
   });
 
   it("fills in the paycheque added by hand instead of counting it twice", async () => {
@@ -453,7 +460,7 @@ describe("a deposit that is a repeating paycheque", () => {
         amount: "1639.73",
         receivedOn: "",
       }),
-    ).toEqual({ ok: true });
+    ).toMatchObject({ ok: true });
 
     const added = await addIncome(A, { ...alpinePay, amount: 1650.12 });
     expect(added.data.matches_repeating).toEqual({
@@ -482,14 +489,157 @@ describe("a deposit that is a repeating paycheque", () => {
     await startAlpine();
     const first = await addIncome(A, alpinePay);
     await approvePendingIncome(String(first.data.id));
-    const second = await addIncome(A, {
-      ...alpinePay,
-      date: "2026-11-29",
-      receipt: undefined,
-    });
+    const again = { ...alpinePay, date: "2026-11-29", receipt: undefined };
+    // It looks like the same pay seen again, so it's asked about first.
+    expect((await addIncome(A, again)).data.status).toBe("possible_duplicate");
+    const second = await addIncome(A, { ...again, allow_duplicate: true });
     expect(second.data.matches_repeating).toBeNull();
     await approvePendingIncome(String(second.data.id));
     expect(await november()).toHaveLength(2);
+  });
+
+  const depositAlert = {
+    amount: 1639.73,
+    date: "2026-11-30",
+    payer: "Alpine Gases",
+    label: "Alpine Gases pay",
+    receipt: {
+      merchant: "Alpine Gases",
+      total: 1639.73,
+      email: {
+        message_id: "<deposit-2026-11-30@rbc.com>",
+        subject: "Deposit received",
+        from: "alerts@rbc.com",
+        date: "2026-11-30",
+        html: "<p>A deposit of $1,639.73 was made to your account.</p>",
+      },
+    },
+  };
+
+  it("keeps the pay stub attached by hand when a deposit fills the paycheque in", async () => {
+    const alpine = await startAlpine();
+    const recorded = await recordRecurringIncome({
+      recurringId: alpine.id,
+      month: "2026-11",
+      amount: "1639.73",
+      receivedOn: "",
+    });
+    expect(recorded).toMatchObject({ ok: true });
+    const incomeId = String((recorded as { incomeId?: string }).incomeId);
+    const stub = await attachReceipt(A, {
+      income_id: incomeId,
+      ...alpinePay.receipt,
+    });
+    expect(stub.data).toMatchObject({
+      status: "attached",
+      receipt_kind: "pdf",
+    });
+
+    // Still the paycheque added by hand: the bank alert fills it in.
+    const added = await addIncome(A, depositAlert);
+    expect(added.data.matches_repeating).toEqual({
+      label: "Alpine Gasses",
+      fills_in_hand_added: true,
+    });
+    vi.mocked(deleteReceiptImage).mockClear();
+    expect((await approvePendingIncome(String(added.data.id))).ok).toBe(true);
+
+    const entries = await november();
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      id: incomeId,
+      payer: "Alpine Gases",
+      receivedOn: "2026-11-30",
+      receiptKind: "pdf",
+    });
+    const [row] = await rows(
+      `select account_id from income where id = '${incomeId}'`,
+    );
+    expect(row?.account_id).not.toBeNull();
+    // The alert's copy wasn't kept, so it's removed from the store.
+    expect(deleteReceiptImage).toHaveBeenCalledTimes(1);
+    expect(await rows("select id from receipts")).toHaveLength(1);
+  });
+
+  it("points a pay stub for pay a bank alert already recorded at that entry", async () => {
+    await startAlpine();
+    const alert = await addIncome(A, depositAlert);
+    await approvePendingIncome(String(alert.data.id));
+    const [entry] = await november();
+
+    // The stub says the pay date was the day before the money landed.
+    const stub = await addIncome(A, { ...alpinePay, date: "2026-11-29" });
+    expect(stub.data).toMatchObject({
+      status: "possible_duplicate",
+      match: { kind: "income", id: entry?.id },
+    });
+    expect(stub.summary).toContain(
+      `attach_receipt with income_id "${entry?.id}"`,
+    );
+    expect(await selectPendingIncomeList("user_a")).toHaveLength(0);
+
+    const attached = await attachReceipt(A, {
+      income_id: String(entry?.id),
+      ...alpinePay.receipt,
+    });
+    expect(attached.data).toMatchObject({
+      kind: "income",
+      status: "attached",
+      receipt_kind: "pdf",
+      replaced: true,
+    });
+    const [after] = await november();
+    expect(after?.receiptKind).toBe("pdf");
+  });
+
+  it("takes a pay stub for pay still waiting for review", async () => {
+    await startAlpine();
+    const alert = await addIncome(A, { ...depositAlert, receipt: undefined });
+    const pendingId = String(alert.data.id);
+    const attached = await attachReceipt(A, {
+      pending_id: pendingId,
+      ...alpinePay.receipt,
+    });
+    expect(attached.data).toMatchObject({
+      kind: "pending_income",
+      id: pendingId,
+      status: "attached",
+      receipt_kind: "pdf",
+    });
+    expect(
+      (await attachReceipt(B, { pending_id: pendingId, ...alpinePay.receipt }))
+        .isError,
+    ).toBe(true);
+    const [pending] = await selectPendingIncomeList("user_a");
+    expect(pending).toMatchObject({ hasReceipt: true, receiptKind: "pdf" });
+
+    await approvePendingIncome(pendingId);
+    const [entry] = await november();
+    expect(entry?.receiptKind).toBe("pdf");
+  });
+
+  it("shows repeating paycheques in list_income", async () => {
+    await startAlpine();
+    const alert = await addIncome(A, depositAlert);
+    await approvePendingIncome(String(alert.data.id));
+    const listed = await listIncome(A, {
+      from: "2026-11-01",
+      to: "2026-11-30",
+    });
+    expect(listed.data.income).toEqual([
+      expect.objectContaining({
+        repeating: "Alpine Gasses",
+        has_receipt: true,
+      }),
+    ]);
+    expect(listed.data.repeating).toEqual([
+      {
+        label: "Alpine Gasses",
+        usual_amount: 1639.73,
+        added_months: ["2026-11"],
+        skipped_months: [],
+      },
+    ]);
   });
 
   it("doesn't touch an unrelated deposit", async () => {

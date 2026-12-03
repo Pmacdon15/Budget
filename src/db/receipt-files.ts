@@ -197,6 +197,26 @@ export async function setIncomeReceipt(
   };
 }
 
+/** The receipt on income waiting for review, or null without one. */
+export async function selectPendingIncomeReceipt(
+  userId: string,
+  pendingId: string,
+): Promise<ExistingReceipt | null> {
+  const rows = await db()`
+    select receipt->>'email_message_id' as email_message_id,
+           receipt->>'content_hash' as content_hash,
+           receipt->>'merchant' as merchant,
+           receipt->>'purchased_on' as purchased_on,
+           receipt->>'subtotal_cents' as subtotal_cents,
+           receipt->>'tax_cents' as tax_cents,
+           receipt->>'total_cents' as total_cents,
+           receipt->>'raw_text' as raw_text
+    from pending_income
+    where id = ${pendingId} and user_id = ${userId} and receipt is not null
+  `;
+  return existingOf(rows[0]);
+}
+
 /** The receipt on an item waiting for review, or null without one. */
 export async function selectPendingReceipt(
   userId: string,

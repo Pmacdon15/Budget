@@ -1,7 +1,7 @@
 import "server-only";
 import { db, type Row } from "@/db/client";
 import { receiptJson } from "@/db/pending-expenses";
-import type { ReceiptSource } from "@/db/receipt-files";
+import type { ReceiptSource, ReplacedFiles } from "@/db/receipt-files";
 import type { ReceiptDetails } from "@/lib/pending-expenses";
 import type { IncomeDuplicateMatch, PendingIncome } from "@/lib/pending-income";
 import { receiptKindOf } from "@/lib/receipt-files";
@@ -281,23 +281,26 @@ export async function approvePendingIncome(
 
 /**
  * Approves the item by filling in the take-home entry `incomeId`, which the
- * user added by hand for a repeating paycheque (no account, no receipt): it
- * takes the deposit's amount, day, account, payer and receipt, so the pay
- * counts once. `created_at` moves to now, as a new entry's would, so the
- * deposit reaches its account's balance. Null, changing nothing, when the
- * item or that entry no longer qualifies.
+ * user added by hand for a repeating paycheque (no account, no payer): it
+ * takes the deposit's amount, day, account and payer, so the pay counts
+ * once. A pay stub already on the entry stays its receipt; otherwise the
+ * deposit's receipt becomes it, and `unusedFiles` lists the copies of the
+ * deposit's receipt that weren't kept, for the caller to remove.
+ * `created_at` moves to now, as a new entry's would, so the deposit reaches
+ * its account's balance. Null, changing nothing, when the item or that entry
+ * no longer qualifies.
  */
 export async function approvePendingIncomeInto(
   userId: string,
   id: string,
   incomeId: string,
-): Promise<{ incomeId: string } | null> {
+): Promise<{ incomeId: string; unusedFiles: string[] } | null> {
   const rows = await db()`
     with target as (
-      select id from income
+      select id, receipt_id from income
       where id = ${incomeId} and user_id = ${userId}
         and recurring_id is not null
-        and account_id is null and receipt_id is null
+        and account_id is null and payer is null
     ),
     taken as (
       delete from pending_income
@@ -332,6 +335,7 @@ export async function approvePendingIncomeInto(
              receipt->>'currency'
       from taken
       where receipt is not null
+        and (select receipt_id from target) is null
       returning id
     ),
     unskipped as (
@@ -344,17 +348,29 @@ export async function approvePendingIncomeInto(
       update income i
       set amount_cents = t.amount_cents, received_on = t.received_on,
           month = t.month, payer = t.payer, source = t.source,
-          receipt_id = (select id from saved_receipt limit 1),
+          receipt_id = coalesce(i.receipt_id,
+                                (select id from saved_receipt limit 1)),
           account_id = (select id from target_account),
           created_at = now()
       from taken t
       where i.id = ${incomeId} and i.user_id = ${userId}
       returning i.id
     )
-    select id from filled
+    select f.id,
+           case when (select receipt_id from target) is not null
+                then t.receipt->>'image_pathname' end as unused_image,
+           case when (select receipt_id from target) is not null
+                then t.receipt->>'file_pathname' end as unused_file
+    from filled f, taken t
   `;
   const [row] = rows;
-  return row ? { incomeId: String(row.id) } : null;
+  if (!row) return null;
+  return {
+    incomeId: String(row.id),
+    unusedFiles: [row.unused_image, row.unused_file].filter(
+      (p): p is string => typeof p === "string" && p !== "",
+    ),
+  };
 }
 
 /**
@@ -378,5 +394,40 @@ export async function deletePendingIncome(
   return {
     imagePathname: row.image_pathname ? String(row.image_pathname) : null,
     filePathname: row.file_pathname ? String(row.file_pathname) : null,
+  };
+}
+
+/**
+ * Saves `receipt` on income waiting for review (e.g. the pay stub for a
+ * deposit a bank alert sent there), replacing the one it had. Returns the
+ * copies it replaced, or false when no item matched.
+ */
+export async function setPendingIncomeReceipt(
+  userId: string,
+  id: string,
+  receipt: ReceiptDetails,
+): Promise<ReplacedFiles | false> {
+  const rows = await db()`
+    with old as (
+      select receipt->>'image_pathname' as image,
+             receipt->>'file_pathname' as file
+      from pending_income
+      where id = ${id} and user_id = ${userId}
+    )
+    update pending_income set receipt = ${receiptJson(receipt)}::jsonb
+    where id = ${id} and user_id = ${userId}
+    returning (select image from old) as old_image,
+              (select file from old) as old_file
+  `;
+  const [row] = rows;
+  if (!row) return false;
+  return {
+    replacedFiles: [row.old_image, row.old_file].filter(
+      (p): p is string =>
+        typeof p === "string" &&
+        p !== "" &&
+        p !== receipt.imagePathname &&
+        p !== receipt.filePathname,
+    ),
   };
 }

@@ -386,7 +386,7 @@ export const readReceiptInputSchema = z
       .uuid()
       .optional()
       .describe(
-        "An id from list_expenses' pending_review, or from add_expense.",
+        "An id from list_expenses' or list_income's pending_review, or from add_expense or add_income.",
       ),
     read_file: z
       .boolean()
@@ -415,7 +415,7 @@ export const attachReceiptInputSchema = receiptInputSchema
       .uuid()
       .optional()
       .describe(
-        "An id from list_expenses' pending_review, or from add_expense.",
+        "An id from list_expenses' or list_income's pending_review, or from add_expense or add_income.",
       ),
     fixed_bill_id: z
       .uuid()
@@ -430,7 +430,7 @@ export const attachReceiptInputSchema = receiptInputSchema
       .uuid()
       .optional()
       .describe(
-        "A take-home entry's id, from list_income: the deposit's email or pay stub.",
+        "A take-home entry's id, from list_income (or add_income's possible_duplicate match): its pay stub, invoice or deposit email. A repeating paycheque added by hand or from a bank alert takes its pay stub this way.",
       ),
   })
   .refine(
