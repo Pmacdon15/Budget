@@ -29,6 +29,11 @@ Budget accepts an access token from Clerk only when it was issued for Budget's M
 
 To go further and accept only some apps, set `MCP_OAUTH_CLIENT_IDS` to a comma-separated list of Clerk OAuth client IDs. Leave it unset if you connect Claude, ChatGPT or Gemini by URL: they register themselves and get a new client ID each time, so a fixed list would lock them out. Refused tokens are logged (client ID and audience, never the token).
 
+A token that names no resource at all (no `aud`, or only its own client ID) is still accepted by default, because Clerk doesn't always set `aud` and some clients don't send a resource indicator. That leaves one gap: a token another app gets from the same Clerk instance without naming a resource would also work here. Two ways to close it:
+
+- **Give Budget its own Clerk instance (recommended).** Don't share Budget's Clerk application with other apps. Then the only OAuth clients that can get a token are the ones that connect to Budget.
+- **Require the audience.** Set `MCP_OAUTH_REQUIRE_AUDIENCE=true` (or `1`) to refuse every token that doesn't name this MCP server in its `aud`. Only tokens a client asked for with `resource=https://budget.patmac.ca/api/mcp` (RFC 8707) then work. Before you turn it on, check that every client you use sends `resource`: use each one with Budget, then search the logs (Vercel → Logs) for `MCP: accepted an OAuth access token that names no resource`. Each such line names a client ID whose tokens would be refused. If none appear, it's safe to turn on. If a client stops working afterwards, look for `MCP: an OAuth access token was refused: ... MCP_OAUTH_REQUIRE_AUDIENCE is on`, and unset the variable (or reconnect the client) to restore it. API keys aren't affected.
+
 ### Gemini
 
 Gemini's custom apps (gemini.google.com and the Gemini phone app, with a personal Google account) connect with just the URL:
