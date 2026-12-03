@@ -9,6 +9,7 @@ import {
   selectApiKeys,
 } from "@/db/api-keys";
 import { apiKeyPrefix, generateApiKey, hashApiKey } from "@/lib/api-key-token";
+import { type ApiKeyExpiry, apiKeyExpiryDays } from "@/lib/api-keys";
 
 export { MAX_API_KEYS };
 
@@ -18,14 +19,18 @@ export const getApiKeys = cache(async () => {
   return selectApiKeys(userId);
 });
 
-/** Creates a key and returns it. It's stored hashed, so this is the only time it's seen. */
-export async function createApiKey(name: string) {
+/**
+ * Creates a key that works for `expiresIn` and returns it. It's stored hashed,
+ * so this is the only time it's seen.
+ */
+export async function createApiKey(name: string, expiresIn: ApiKeyExpiry) {
   const userId = await currentUserIdOrThrow();
   const key = generateApiKey();
   const inserted = await insertApiKey(userId, {
     name,
     keyHash: hashApiKey(key),
     keyPrefix: apiKeyPrefix(key),
+    expiresInDays: apiKeyExpiryDays(expiresIn),
   });
   if (!inserted) {
     throw new ConflictError(

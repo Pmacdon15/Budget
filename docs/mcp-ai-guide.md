@@ -10,7 +10,7 @@ This guide explains how the assistant is meant to use it. The same rules are sen
 2. When it asks, sign in with your Budget account. The assistant only ever sees your own data.
 3. Make sure the assistant can read your email too (for Claude, connect Gmail). Budget never reads your email itself; the assistant reads it with its own email tools and tells Budget what it found. Then ask something like *"Go through my email from this month for bills and receipts and add them to Budget."*
 
-If your app can't sign in with OAuth, open **Review** in Budget, choose **Create API key**, and give the app the URL plus the key. You can revoke a key there at any time.
+If your app can't sign in with OAuth, open **Review** in Budget, choose **Create API key**, choose when it expires (90 days unless you pick 30 days, a year or never), and give the app the URL plus the key. When a key expires the app stops working until you give it a new one. You can revoke a key there at any time.
 
 ### Apps that ask for a Client ID
 
