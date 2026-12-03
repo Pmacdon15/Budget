@@ -357,6 +357,26 @@ export async function approvePendingIncomeInto(
   return row ? { incomeId: String(row.id) } : null;
 }
 
+/** Changes an item waiting for review. Returns false when no row matched. */
+export async function updatePendingIncomeRow(
+  userId: string,
+  id: string,
+  values: Pick<
+    PendingIncomeValues,
+    "receivedOn" | "label" | "payer" | "amountCents" | "accountId"
+  >,
+): Promise<boolean> {
+  const rows = await db()`
+    update pending_income
+    set received_on = ${values.receivedOn}, label = ${values.label},
+        payer = ${values.payer}, amount_cents = ${values.amountCents},
+        account_id = ${values.accountId}
+    where id = ${id} and user_id = ${userId}
+    returning id
+  `;
+  return rows.length > 0;
+}
+
 /**
  * Removes the item without saving it and returns the copies its receipt had
  * (when any), so the caller can remove them from storage. Null when no row
