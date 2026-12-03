@@ -62,8 +62,10 @@ describe("Budget MCP server", () => {
       "attach_receipt",
       "convert_expense_to_fixed_bill",
       "delete_expense",
+      "delete_income",
       "edit_expense",
       "edit_fixed_bill",
+      "edit_income",
       "find_matching_fixed_bill",
       "list_accounts",
       "list_categories",
@@ -101,7 +103,12 @@ describe("Budget MCP server", () => {
   });
 
   it("marks edit and delete as destructive, so clients ask first", () => {
-    for (const name of ["edit_expense", "delete_expense"]) {
+    for (const name of [
+      "edit_expense",
+      "delete_expense",
+      "edit_income",
+      "delete_income",
+    ]) {
       expect(tools.get(name)?.annotations?.destructiveHint, name).toBe(true);
       expect(tools.get(name)?.description, name).toMatch(/explicitly asks/);
     }

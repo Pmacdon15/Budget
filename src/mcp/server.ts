@@ -30,6 +30,8 @@ import {
 } from "@/lib/pending-expenses";
 import {
   addIncomeInputSchema,
+  deleteIncomeInputSchema,
+  editIncomeInputSchema,
   listIncomeInputSchema,
 } from "@/lib/pending-income";
 import {
@@ -39,7 +41,12 @@ import {
   recordTransfer,
   updateAccountBalance,
 } from "@/mcp/account-tools";
-import { addIncome, listIncome } from "@/mcp/income-tools";
+import {
+  addIncome,
+  deleteIncome,
+  editIncome,
+  listIncome,
+} from "@/mcp/income-tools";
 import { MCP_INSTRUCTIONS } from "@/mcp/instructions";
 import { portable } from "@/mcp/portable-schema";
 import {
@@ -476,6 +483,42 @@ export function registerBudgetTools(server: McpServer) {
       run(server, ctx.http?.authInfo, (caller) => listIncome(caller, args), {
         readOnly: true,
       }),
+  );
+
+  server.registerTool(
+    "edit_income",
+    {
+      title: "Edit income",
+      description:
+        "Changes a take-home entry or income waiting for review: the amount, the day it was received (a take-home entry moves to that month), the label, who paid, or the chequing or savings account it went into. Only use this when the user explicitly asks to change a specific payment; confirm which one first (find its id with list_income). Pass only the fields that change.",
+      inputSchema: portable(editIncomeInputSchema),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    (args, ctx) =>
+      run(server, ctx.http?.authInfo, (caller) => editIncome(caller, args)),
+  );
+
+  server.registerTool(
+    "delete_income",
+    {
+      title: "Delete income",
+      description:
+        "Permanently deletes a take-home entry, or takes income waiting for review off the Review page (as rejecting it in Budget does). Only use this when the user explicitly asks to delete a specific payment; confirm which one first (find its id with list_income). Never use it on your own initiative or to clean up duplicates without asking.",
+      inputSchema: portable(deleteIncomeInputSchema),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    (args, ctx) =>
+      run(server, ctx.http?.authInfo, (caller) => deleteIncome(caller, args)),
   );
 
   server.registerTool(
