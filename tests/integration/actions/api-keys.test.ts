@@ -36,9 +36,51 @@ describe("API key actions", () => {
         prefix: key.slice(0, 10),
         createdAt: expect.any(String),
         lastUsedAt: null,
+        expiresAt: expect.any(String),
+        expired: false,
       },
     ]);
     expect(JSON.stringify(keys)).not.toContain(key);
+  });
+
+  it("expires in 90 days unless another expiry is chosen", async () => {
+    await create();
+    await createApiKey({ name: "Short", expiresIn: "30d" });
+    await createApiKey({ name: "Long", expiresIn: "1y" });
+    await createApiKey({ name: "Forever", expiresIn: "never" });
+    const stored = await rows(
+      "select name, round(extract(epoch from (expires_at - created_at)) / 86400) as days from api_keys",
+    );
+    const days = Object.fromEntries(
+      stored.map((r) => [r.name, r.days == null ? null : Number(r.days)]),
+    );
+    expect(days).toEqual({ Muse: 90, Short: 30, Long: 365, Forever: null });
+  });
+
+  it("refuses an expiry that isn't one of the choices", async () => {
+    expect(
+      await createApiKey({
+        name: "Muse",
+        expiresIn: "5y" as unknown as "1y",
+      }),
+    ).toMatchObject({ ok: false, error: "Pick when the key expires" });
+    expect(await rows("select * from api_keys")).toHaveLength(0);
+  });
+
+  it("frees a slot when a key expires", async () => {
+    for (let i = 0; i < MAX_API_KEYS; i++) await create(`Key ${i + 1}`);
+    expect(await createApiKey({ name: "Overflow" })).toMatchObject({
+      ok: false,
+    });
+    await rows(
+      "update api_keys set expires_at = now() - interval '1 day' where name = 'Key 1'",
+    );
+    await expect(create("Replacement")).resolves.toMatch(/^bgt_/);
+    const listed = await getApiKeys();
+    expect(listed).toHaveLength(MAX_API_KEYS + 1);
+    expect(listed.filter((k) => k.expired).map((k) => k.name)).toEqual([
+      "Key 1",
+    ]);
   });
 
   it("needs a name", async () => {

@@ -1,6 +1,7 @@
 import { Bot } from "lucide-react";
 import { Suspense } from "react";
 import { ListSkeleton } from "@/components/skeletons";
+import { Badge } from "@/components/ui/badge";
 import {
   Card,
   CardContent,
@@ -81,13 +82,21 @@ async function KeyList({ month }: { month: Promise<string> }) {
           className="flex items-center justify-between gap-2 rounded-md border px-3 py-2"
         >
           <div className="min-w-0">
-            <p className="truncate font-medium">{key.name}</p>
+            <p className="flex min-w-0 items-center gap-2 font-medium">
+              <span className="truncate">{key.name}</span>
+              {key.expired ? (
+                <Badge variant="destructive">Expired</Badge>
+              ) : null}
+            </p>
             <p className="text-muted-foreground text-xs">
               <code>{key.prefix}…</code> · created{" "}
               {dateLabel.format(new Date(key.createdAt))}
               {key.lastUsedAt
                 ? ` · last used ${dateLabel.format(new Date(key.lastUsedAt))}`
                 : " · never used"}
+              {key.expiresAt
+                ? ` · ${key.expired ? "expired" : "expires"} ${dateLabel.format(new Date(key.expiresAt))}`
+                : " · never expires"}
             </p>
           </div>
           <RevokeKeyButton apiKey={key} />

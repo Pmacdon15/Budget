@@ -2,12 +2,12 @@
 
 import { useMutation } from "@tanstack/react-query";
 import { createApiKey, revokeApiKey } from "@/actions/api-keys";
-import type { ApiKeyNameFormValues } from "@/lib/api-keys";
+import type { CreateApiKeyFormValues } from "@/lib/api-keys";
 import { ActionError, unwrap } from "@/mutations/action-error";
 
 /** Resolves with the new key, which is only ever shown this once. */
 export function useCreateApiKey() {
-  return useMutation<string, ActionError, ApiKeyNameFormValues>({
+  return useMutation<string, ActionError, CreateApiKeyFormValues>({
     mutationKey: ["api-keys", "create"],
     mutationFn: async (values) => {
       const result = await createApiKey(values);

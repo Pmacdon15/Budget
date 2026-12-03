@@ -5,7 +5,12 @@ import {
   hashApiKey,
   looksLikeApiKey,
 } from "@/lib/api-key-token";
-import { apiKeyNameSchema } from "@/lib/api-keys";
+import {
+  API_KEY_EXPIRIES,
+  apiKeyExpiryDays,
+  apiKeyNameSchema,
+  createApiKeySchema,
+} from "@/lib/api-keys";
 
 describe("API key tokens", () => {
   it("makes long, random, recognisable keys", () => {
@@ -44,5 +49,37 @@ describe("apiKeyNameSchema", () => {
     expect(apiKeyNameSchema.safeParse({ name: "x".repeat(61) }).success).toBe(
       false,
     );
+  });
+});
+
+describe("createApiKeySchema", () => {
+  it("defaults to 90 days", () => {
+    expect(createApiKeySchema.parse({ name: "Muse" })).toEqual({
+      name: "Muse",
+      expiresIn: "90d",
+    });
+  });
+
+  it("accepts each choice and nothing else", () => {
+    for (const option of API_KEY_EXPIRIES) {
+      expect(
+        createApiKeySchema.parse({ name: "Muse", expiresIn: option.value })
+          .expiresIn,
+      ).toBe(option.value);
+    }
+    for (const bad of ["5y", "", "0", 30, null]) {
+      expect(
+        createApiKeySchema.safeParse({ name: "Muse", expiresIn: bad }).success,
+      ).toBe(false);
+    }
+  });
+});
+
+describe("apiKeyExpiryDays", () => {
+  it("turns each choice into days, or null for never", () => {
+    expect(apiKeyExpiryDays("30d")).toBe(30);
+    expect(apiKeyExpiryDays("90d")).toBe(90);
+    expect(apiKeyExpiryDays("1y")).toBe(365);
+    expect(apiKeyExpiryDays("never")).toBeNull();
   });
 });
