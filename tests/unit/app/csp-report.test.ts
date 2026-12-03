@@ -222,7 +222,29 @@ describe("report helpers", () => {
       "203.0.113.5",
     );
     expect(ip({ "x-real-ip": "198.51.100.7" })).toBe("198.51.100.7");
+    expect(ip({ "x-vercel-forwarded-for": "192.0.2.9" })).toBe("192.0.2.9");
     expect(ip({})).toBe("unknown");
+  });
+
+  it("prefers Vercel's own headers over a client-supplied X-Forwarded-For", () => {
+    const ip = (headers: Record<string, string>) =>
+      clientIp(new Request("https://budget.test/x", { headers }));
+    expect(
+      ip({
+        "x-forwarded-for": "6.6.6.6, 203.0.113.5",
+        "x-vercel-forwarded-for": "203.0.113.5",
+        "x-real-ip": "203.0.113.5",
+      }),
+    ).toBe("203.0.113.5");
+    expect(
+      ip({ "x-forwarded-for": "6.6.6.6", "x-real-ip": "198.51.100.7" }),
+    ).toBe("198.51.100.7");
+    expect(
+      ip({
+        "x-vercel-forwarded-for": "192.0.2.9",
+        "x-real-ip": "198.51.100.7",
+      }),
+    ).toBe("192.0.2.9");
   });
 });
 
