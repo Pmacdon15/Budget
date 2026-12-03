@@ -9,6 +9,7 @@ import {
   putReceiptFile,
   putReceiptImage,
 } from "@/lib/receipt-store";
+import { UNDO_WINDOW_MINUTES } from "@/lib/undo";
 import {
   addExpense,
   addFixedBill,
@@ -589,11 +590,19 @@ describe("receipt files over their lifetime", () => {
     );
   });
 
-  it("are removed with the expense", async () => {
+  it("are removed with the expense once its undo window has passed", async () => {
     const id = await savedExpense();
     await attachReceipt(A, { expense_id: id, pdf_base64: PDF_BASE64 });
     const { pathname } = await lastFile();
     await deleteExpense(A, { id });
+    // Kept while the delete can still be undone, like a delete in the app.
+    expect(deleteReceiptImage).not.toHaveBeenCalled();
+
+    await rows(
+      `update undo_deletes set created_at = now() - make_interval(mins => ${UNDO_WINDOW_MINUTES + 1})`,
+    );
+    // The next undoable delete clears what has expired.
+    await deleteExpense(A, { id: await savedExpense("Second") });
     expect(deleteReceiptImage).toHaveBeenCalledWith(pathname);
   });
 });
