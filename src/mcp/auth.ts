@@ -6,6 +6,7 @@ import { hashApiKey, looksLikeApiKey } from "@/lib/api-key-token";
 import {
   audienceList,
   oauthTokenRejection,
+  resourceAudiences,
   type VerifiedOAuthToken,
 } from "@/mcp/oauth-token-policy";
 
@@ -45,7 +46,8 @@ export async function verifyMcpToken(
  * client of this Clerk instance: registered dynamically, by Client ID Metadata
  * Document, or created in the Clerk dashboard. Then checks it was issued for
  * this MCP server (its audience) and, when `MCP_OAUTH_CLIENT_IDS` is set, by
- * one of those clients; see src/mcp/oauth-token-policy.ts.
+ * one of those clients (and, when `MCP_OAUTH_REQUIRE_AUDIENCE` is on, that it
+ * names this server at all); see src/mcp/oauth-token-policy.ts.
  *
  * The token is handed to Clerk directly, in a request of its own, instead of
  * through `auth()`: that reads the Authorization header as the middleware saw
@@ -66,6 +68,13 @@ async function verifyOAuthToken(
   if (rejection) {
     console.warn(`MCP: an OAuth access token was refused: ${rejection}`);
     return undefined;
+  }
+  if (resourceAudiences(verified).length === 0) {
+    // Accepted because MCP_OAUTH_REQUIRE_AUDIENCE is off. Logged so the owner
+    // can see which clients don't send a `resource` before turning it on.
+    console.info(
+      `MCP: accepted an OAuth access token that names no resource (no aud) from client ${JSON.stringify(verified.clientId)}`,
+    );
   }
   return {
     token,
