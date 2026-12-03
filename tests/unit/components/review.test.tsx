@@ -120,13 +120,39 @@ describe("CreateKeyDialog", () => {
     expect(
       await within(dialog).findByText("bgt_secret-key-shown-once"),
     ).toBeInTheDocument();
-    expect(keyActions.createApiKey).toHaveBeenCalledWith({ name: "Muse" });
+    expect(keyActions.createApiKey).toHaveBeenCalledWith({
+      name: "Muse",
+      expiresIn: "90d",
+    });
     expect(within(dialog).getByText("Copy your key now")).toBeInTheDocument();
 
     // Closing and reopening never shows it again.
     await user.click(within(dialog).getByRole("button", { name: "Done" }));
     await user.click(screen.getByRole("button", { name: "Create API key" }));
     expect(screen.queryByText("bgt_secret-key-shown-once")).toBeNull();
+  });
+
+  it("creates a key with the chosen expiry", async () => {
+    renderWithQuery(<CreateKeyDialog />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Create API key" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Name"), "Muse");
+    const picker = within(dialog).getByRole("combobox", {
+      name: "Expires after",
+    });
+    expect(picker).toHaveTextContent("90 days");
+    await user.click(picker);
+    await user.click(await screen.findByRole("option", { name: "Never" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Create key" }),
+    );
+    await waitFor(() =>
+      expect(keyActions.createApiKey).toHaveBeenCalledWith({
+        name: "Muse",
+        expiresIn: "never",
+      }),
+    );
   });
 
   it("asks for a name before creating", async () => {

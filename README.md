@@ -57,7 +57,7 @@ The MCP endpoint is `src/app/api/mcp/route.ts` (Streamable HTTP, stateless, usin
 
 So that every client can use it, not just Claude and ChatGPT, the endpoint: accepts the `Bearer` scheme in any letter case and verifies OAuth tokens with Clerk directly; answers CORS preflights and exposes `WWW-Authenticate` and `Mcp-Session-Id`; answers clients that only accept `application/json` with plain JSON instead of an event stream; doesn't advertise tool-list changes, so 2026-era clients don't hold a `subscriptions/listen` stream open until the function times out; and advertises tool input schemas in the JSON Schema subset Gemini accepts (`src/mcp/portable-schema.ts`; no `$schema`, `const`, exclusive bounds, non-standard formats or empty objects). `tests/integration/mcp/` covers each of these. In production the discovery metadata and the 401 always name the canonical `https://budget.patmac.ca/api/mcp` (from `VERCEL_PROJECT_PRODUCTION_URL`), even on a `*.vercel.app` host, and both advertise the scopes to ask for, `profile email offline_access`, so clients such as Gemini register and sign in with a refresh token; see [Gemini](docs/mcp-ai-guide.md#gemini).
 
-For apps that can't do OAuth, users create a **personal API key** (`bgt_…`) on the Review page. Only a SHA-256 hash is stored; the key is shown once and can be revoked.
+For apps that can't do OAuth, users create a **personal API key** (`bgt_…`) on the Review page. Only a SHA-256 hash is stored; the key is shown once, expires after the period the user picks (30 days, 90 days by default, 1 year, or never) and can be revoked.
 
 | Tool | Does |
 | --- | --- |

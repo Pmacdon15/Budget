@@ -12,7 +12,10 @@ import { mcpResourceUrl, publicOrigin } from "@/mcp/http";
  *   audience is its own client id names no resource, and is treated like a
  *   token without one: MCP clients that don't send a resource indicator still
  *   work. A token without `aud` isn't rejected for it, because Clerk doesn't
- *   always set one.
+ *   always set one, unless `MCP_OAUTH_REQUIRE_AUDIENCE` is "true" (or "1"):
+ *   then a token has to name this MCP server, and one that names no resource
+ *   is refused too. Turn it on once every client you use sends a `resource`
+ *   when it asks for a token (the logs say when one doesn't).
  * - Clients: when `MCP_OAUTH_CLIENT_IDS` is set (comma-separated client ids),
  *   only those clients' tokens are accepted. Unset, any client of the Clerk
  *   instance is, which Claude, ChatGPT and Gemini need: they register
@@ -37,6 +40,20 @@ export function allowedOAuthClientIds(
     .map((id) => id.trim())
     .filter((id) => id.length > 0);
   return ids.length > 0 ? new Set(ids) : null;
+}
+
+/** Whether `MCP_OAUTH_REQUIRE_AUDIENCE` (its value) turns the audience requirement on. */
+export function audienceRequired(value: string | undefined): boolean {
+  const normalized = (value ?? "").trim().toLowerCase();
+  return normalized === "true" || normalized === "1";
+}
+
+/**
+ * The resources a token names in its `aud`: its audiences without its own
+ * client id, which some authorization servers add and which names no resource.
+ */
+export function resourceAudiences(token: VerifiedOAuthToken): string[] {
+  return token.audiences.filter((aud) => aud !== token.clientId);
 }
 
 const withoutTrailingSlash = (value: string) => value.replace(/\/+$/, "");
@@ -67,12 +84,17 @@ export function oauthTokenRejection(
   token: VerifiedOAuthToken,
   req: Request,
   allowedClients = allowedOAuthClientIds(process.env.MCP_OAUTH_CLIENT_IDS),
+  requireAudience = audienceRequired(process.env.MCP_OAUTH_REQUIRE_AUDIENCE),
 ): string | null {
   if (allowedClients && !allowedClients.has(token.clientId)) {
     return `client ${JSON.stringify(token.clientId)} isn't in MCP_OAUTH_CLIENT_IDS`;
   }
-  const resources = token.audiences.filter((aud) => aud !== token.clientId);
-  if (resources.length === 0) return null;
+  const resources = resourceAudiences(token);
+  if (resources.length === 0) {
+    return requireAudience
+      ? `client ${JSON.stringify(token.clientId)} sent a token that names no resource (no aud), and MCP_OAUTH_REQUIRE_AUDIENCE is on`
+      : null;
+  }
   const accepted = new Set(acceptedAudiences(req));
   if (resources.some((aud) => accepted.has(withoutTrailingSlash(aud)))) {
     return null;

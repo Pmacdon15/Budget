@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { setBankBalance } from "@/actions/bank-balance";
 import { createExpense } from "@/actions/expenses";
 import { approvePendingExpense } from "@/actions/pending-expenses";
+import { undoDelete } from "@/actions/undo";
 import { getBankBalance } from "@/dal/bank-balance";
 import { insertExpenseLines } from "@/db/expenses";
 import {
@@ -306,10 +307,31 @@ describe("delete_expense", () => {
     expect(await expenseRows()).toHaveLength(0);
   });
 
+  it("takes the web UI's undoable path, so the delete can be undone", async () => {
+    const id = await savedExpense();
+    await deleteExpense(A, { id });
+    const [entry, ...others] = await rows(
+      "select id, user_id, kind, record->>'id' as expense_id from undo_deletes",
+    );
+    expect(others).toHaveLength(0);
+    expect(entry).toMatchObject({
+      user_id: "user_a",
+      kind: "expense",
+      expense_id: id,
+    });
+
+    // The same restore the toast's Undo button runs.
+    expect(await undoDelete(String(entry?.id))).toEqual({ ok: true });
+    expect(await expenseRows()).toEqual([
+      expect.objectContaining({ id, amount_cents: 12_345 }),
+    ]);
+  });
+
   it("can't delete another user's expense", async () => {
     const id = await savedExpense();
     expect((await deleteExpense(B, { id })).isError).toBe(true);
     expect(await expenseRows()).toHaveLength(1);
+    expect(await rows("select id from undo_deletes")).toHaveLength(0);
   });
 
   it("says when the id doesn't exist", async () => {

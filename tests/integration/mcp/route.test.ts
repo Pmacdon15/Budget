@@ -163,6 +163,19 @@ describe("MCP endpoint auth", () => {
     expect((await initialize(key)).status).toBe(401);
   });
 
+  it("rejects an expired key, but accepts it before it expires", async () => {
+    const key = await newKey();
+    expect((await initialize(key)).status).toBe(200);
+    await rows("update api_keys set expires_at = now() - interval '1 minute'");
+    expect((await initialize(key)).status).toBe(401);
+  });
+
+  it("accepts a key that never expires", async () => {
+    const created = await createApiKey({ name: "Old", expiresIn: "never" });
+    if (!created.ok) throw new Error(created.error);
+    expect((await initialize(created.key)).status).toBe(200);
+  });
+
   it("accepts a Clerk OAuth token for the user who signed in", async () => {
     clerkOAuth.tokens.set("oat_from_clerk", {
       userId: "user_oauth",

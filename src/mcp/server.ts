@@ -216,7 +216,7 @@ export function registerBudgetTools(server: McpServer) {
       inputSchema: portable(syncBankBalanceInputSchema),
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: true,
         openWorldHint: false,
       },
@@ -250,7 +250,7 @@ export function registerBudgetTools(server: McpServer) {
     {
       title: "Delete a saved expense",
       description:
-        "Permanently deletes a saved expense. Only use this when the user explicitly asks to delete a specific expense; confirm which one first (find its id with list_expenses). Never use it on your own initiative or to clean up duplicates without asking.",
+        "Deletes a saved expense (and its receipt, unless another part of a split still uses it) the same way deleting it in Budget does. Only use this when the user explicitly asks to delete a specific expense; confirm which one first (find its id with list_expenses). Never use it on your own initiative or to clean up duplicates without asking. Afterwards, tell the user exactly what you deleted.",
       inputSchema: portable(deleteExpenseInputSchema),
       annotations: {
         readOnlyHint: false,
@@ -292,7 +292,7 @@ export function registerBudgetTools(server: McpServer) {
       inputSchema: portable(attachReceiptInputSchema),
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: true,
         openWorldHint: false,
       },
@@ -379,7 +379,7 @@ export function registerBudgetTools(server: McpServer) {
       inputSchema: portable(markBillPaidInputSchema),
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: true,
         openWorldHint: false,
       },
@@ -415,7 +415,7 @@ export function registerBudgetTools(server: McpServer) {
       inputSchema: portable(convertExpenseToFixedBillInputSchema),
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: false,
         openWorldHint: false,
       },
@@ -435,7 +435,7 @@ export function registerBudgetTools(server: McpServer) {
       inputSchema: portable(unlinkFixedBillInputSchema),
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: true,
         openWorldHint: false,
       },
@@ -520,7 +520,7 @@ export function registerBudgetTools(server: McpServer) {
       inputSchema: portable(updateAccountBalanceInputSchema),
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: true,
         openWorldHint: false,
       },
@@ -540,7 +540,7 @@ export function registerBudgetTools(server: McpServer) {
       inputSchema: portable(recordStatementInputSchema),
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: true,
         openWorldHint: false,
       },
