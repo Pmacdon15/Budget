@@ -71,9 +71,22 @@ export async function stopFixedItemWithUndo(
 
 export async function deleteIncomeWithUndo(id: string): Promise<string> {
   const userId = await currentUserIdOrThrow();
-  const undoId = await deleteIncomeKeepingUndo(userId, id);
+  const undoId = await deleteIncomeWithUndoFor(userId, id);
   if (!undoId) throw new NotFoundError();
-  await purgeExpired(userId);
+  return undoId;
+}
+
+/**
+ * `deleteIncomeWithUndo` for a user already verified another way (the MCP
+ * server's token check), so an AI's delete takes the same undoable path as
+ * the web UI's. Null when no row matched (missing, or not this user's).
+ */
+export async function deleteIncomeWithUndoFor(
+  userId: string,
+  id: string,
+): Promise<string | null> {
+  const undoId = await deleteIncomeKeepingUndo(userId, id);
+  if (undoId) await purgeExpired(userId);
   return undoId;
 }
 

@@ -21,7 +21,12 @@ import { selectPendingReceiptFile } from "@/db/receipt-files";
 import { selectReceiptLibrary } from "@/db/receipt-library";
 import { today } from "@/lib/month";
 import { deleteReceiptImage, putReceiptFile } from "@/lib/receipt-store";
-import { addIncome, listIncome } from "@/mcp/income-tools";
+import {
+  addIncome,
+  deleteIncome,
+  editIncome,
+  listIncome,
+} from "@/mcp/income-tools";
 import {
   addExpense,
   attachReceipt,
@@ -726,5 +731,109 @@ describe("income and expenses stay apart", () => {
       is_subscription: false,
     });
     expect((await addIncome(A, payment)).data.status).toBe("pending_review");
+  });
+});
+
+describe("edit_income", () => {
+  async function savedEntry() {
+    const id = await pendingIdOf(await addIncome(A, payment));
+    await approvePendingIncome(id);
+    const [entry] = await selectIncomeBetween("user_a", "2026-10", "2026-10");
+    return String(entry?.id);
+  }
+
+  it("changes only the fields given on a take-home entry", async () => {
+    const id = await savedEntry();
+    const result = await editIncome(A, { id, amount: 1500, label: "Drift" });
+    expect(result.isError).toBeFalsy();
+    expect(result.data).toMatchObject({ kind: "income", amount: 1500 });
+    const [entry] = await selectIncomeBetween("user_a", "2026-10", "2026-10");
+    expect(entry).toMatchObject({
+      label: "Drift",
+      amountCents: 150_000,
+      payer: "DRIFT LANDSCAPING LTD",
+      receivedOn: "2026-10-14",
+    });
+    expect(entry?.receiptId).toBeTruthy();
+  });
+
+  it("moves a take-home entry to the month of its new date", async () => {
+    const id = await savedEntry();
+    await editIncome(A, { id, date: "2026-11-02" });
+    expect(await selectIncomeBetween("user_a", "2026-10", "2026-10")).toEqual(
+      [],
+    );
+    const [entry] = await selectIncomeBetween("user_a", "2026-11", "2026-11");
+    expect(entry).toMatchObject({ month: "2026-11", receivedOn: "2026-11-02" });
+  });
+
+  it("changes income still waiting for review", async () => {
+    const id = await pendingIdOf(await addIncome(A, payment));
+    const result = await editIncome(A, { id, amount: 1400, payer: "Drift" });
+    expect(result.data).toMatchObject({ kind: "pending", amount: 1400 });
+    const [item] = await selectPendingIncomeList("user_a");
+    expect(item).toMatchObject({ amountCents: 140_000, payer: "Drift" });
+  });
+
+  it("only moves it into the caller's chequing or savings account", async () => {
+    const id = await savedEntry();
+    const card = await insertAccount("user_a", {
+      type: "credit_card",
+      name: "Visa",
+      institution: "RBC",
+      lastFour: "1234",
+      balanceCents: 0,
+      balanceSource: "manual",
+      creditLimitCents: null,
+      availableCreditCents: null,
+      statementBalanceCents: null,
+      paymentDueDate: null,
+      minimumPaymentCents: null,
+    });
+    const result = await editIncome(A, { id, account_id: card });
+    expect(result.isError).toBe(true);
+    expect(result.summary).toMatch(/chequing or savings/);
+  });
+
+  it("can't change someone else's income", async () => {
+    const id = await savedEntry();
+    const pending = await pendingIdOf(
+      await addIncome(A, {
+        ...payment,
+        allow_duplicate: true,
+        receipt: undefined,
+      }),
+    );
+    expect((await editIncome(B, { id, amount: 1 })).isError).toBe(true);
+    expect((await editIncome(B, { id: pending, amount: 1 })).isError).toBe(
+      true,
+    );
+    const [entry] = await selectIncomeBetween("user_a", "2026-10", "2026-10");
+    expect(entry?.amountCents).toBe(145_000);
+  });
+});
+
+describe("delete_income", () => {
+  it("deletes a take-home entry", async () => {
+    const id = await pendingIdOf(await addIncome(A, payment));
+    await approvePendingIncome(id);
+    const [entry] = await selectIncomeBetween("user_a", "2026-10", "2026-10");
+
+    expect((await deleteIncome(B, { id: entry?.id })).isError).toBe(true);
+    const result = await deleteIncome(A, { id: entry?.id });
+    expect(result.data).toMatchObject({ kind: "income", deleted: true });
+    expect(await selectIncomeBetween("user_a", "2026-10", "2026-10")).toEqual(
+      [],
+    );
+    expect((await deleteIncome(A, { id: entry?.id })).isError).toBe(true);
+  });
+
+  it("takes income waiting for review off the list, with its receipt copy", async () => {
+    const id = await pendingIdOf(await addIncome(A, payment));
+    expect((await deleteIncome(B, { id })).isError).toBe(true);
+    const result = await deleteIncome(A, { id });
+    expect(result.data).toMatchObject({ kind: "pending", deleted: true });
+    expect(await selectPendingIncomeList("user_a")).toEqual([]);
+    expect(deleteReceiptImage).toHaveBeenCalled();
   });
 });

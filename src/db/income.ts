@@ -152,28 +152,40 @@ export async function incomeExists(
   return rows.length > 0;
 }
 
-/** One take-home entry's id, label, day and amount, or null when it isn't this user's. */
+/** One take-home entry with the account it went into, or null when it isn't this user's. */
 export async function selectIncomeById(
   userId: string,
   id: string,
-): Promise<{
-  id: string;
-  label: string;
-  month: string;
-  receivedOn: string | null;
-  amountCents: number;
-} | null> {
+): Promise<(IncomeEntry & { accountId: string | null }) | null> {
   const [row] = await db()`
-    select id, label, month, received_on, amount_cents
-    from income where id = ${id} and user_id = ${userId}
+    select i.id, i.month, i.label, i.amount_cents, i.received_on, i.payer,
+           i.account_id, i.split_bill_id, r.id as receipt_id, r.file_kind,
+           r.image_pathname
+    from income i
+    left join receipts r on r.id = i.receipt_id and r.user_id = i.user_id
+    where i.id = ${id} and i.user_id = ${userId}
   `;
   return row
-    ? {
-        id: String(row.id),
-        label: String(row.label),
-        month: String(row.month),
-        receivedOn: toDateString(row.received_on),
-        amountCents: Number(row.amount_cents),
-      }
+    ? { ...toIncomeEntry(row), accountId: row.account_id ?? null }
     : null;
+}
+
+/**
+ * Changes a take-home entry from the MCP server, including who paid and the
+ * account it went into. Returns false when no row matched.
+ */
+export async function updateIncomeDetails(
+  userId: string,
+  id: string,
+  values: IncomeValues & { payer: string | null; accountId: string | null },
+): Promise<boolean> {
+  const rows = await db()`
+    update income
+    set month = ${values.month}, label = ${values.label},
+        amount_cents = ${values.amountCents}, received_on = ${values.receivedOn},
+        payer = ${values.payer}, account_id = ${values.accountId}
+    where id = ${id} and user_id = ${userId}
+    returning id
+  `;
+  return rows.length > 0;
 }

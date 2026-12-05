@@ -1,29 +1,40 @@
 import "server-only";
 import { recurringMatchFor } from "@/dal/pending-income";
+import { deleteIncomeWithUndoFor } from "@/dal/undo";
 import { selectAccounts } from "@/db/accounts";
-import { selectIncomeById, selectIncomeReceivedBetween } from "@/db/income";
 import {
+  selectIncomeById,
+  selectIncomeReceivedBetween,
+  updateIncomeDetails,
+} from "@/db/income";
+import {
+  deletePendingIncome,
   insertPendingIncome,
   isDepositAccount,
   selectIncomeDuplicateMatch,
   selectIncomeReceiptSourceMatch,
+  selectPendingIncomeItem,
   selectPendingIncomeList,
+  updatePendingIncomeRow,
 } from "@/db/pending-income";
 import {
   selectRecurringBetween,
   selectRecurringCandidates,
 } from "@/db/recurring-income";
-import { today } from "@/lib/month";
+import { monthOfDate, today } from "@/lib/month";
 import { toCents } from "@/lib/pending-expenses";
 import {
   type AddIncomeInput,
   addIncomeInputSchema,
+  deleteIncomeInputSchema,
+  editIncomeInputSchema,
   type IncomeDuplicateMatch,
   incomeDuplicateMessage,
   listIncomeInputSchema,
 } from "@/lib/pending-income";
 import { recordedRecurringFor } from "@/lib/recurring-income";
 import {
+  discardReceiptFiles,
   EMAIL_LABEL,
   friendly,
   labelEmailNote,
@@ -246,4 +257,122 @@ export async function listIncome(
       })),
     },
   };
+}
+
+const NOT_FOUND =
+  "No take-home entry or income waiting for review with that id. Call list_income to find it.";
+
+const notDeposit = (accountId: string): ToolResult => ({
+  summary:
+    "That isn't one of the user's chequing or savings accounts. Call list_accounts for the right id.",
+  data: { account_id: accountId },
+  isError: true,
+});
+
+/**
+ * Changes a take-home entry or an item waiting for review. Only the fields
+ * given change. Account balances are worked out from the entries, so moving
+ * or changing a deposit can't leave one wrong.
+ */
+export async function editIncome(
+  caller: McpCaller,
+  args: unknown,
+): Promise<ToolResult> {
+  const input = editIncomeInputSchema.parse(args);
+  if (
+    input.account_id &&
+    !(await isDepositAccount(caller.userId, input.account_id))
+  ) {
+    return notDeposit(input.account_id);
+  }
+  const amountCents =
+    input.amount === undefined ? undefined : toCents(input.amount);
+
+  const saved = await selectIncomeById(caller.userId, input.id);
+  if (saved) {
+    const receivedOn = input.date ?? saved.receivedOn;
+    const values = {
+      month: receivedOn ? monthOfDate(receivedOn) : saved.month,
+      receivedOn,
+      label: input.label ?? saved.label,
+      payer: input.payer ?? saved.payer ?? null,
+      amountCents: amountCents ?? saved.amountCents,
+      accountId: input.account_id ?? saved.accountId,
+    };
+    await updateIncomeDetails(caller.userId, input.id, values);
+    return {
+      summary: `Updated take-home: ${values.label}, $${dollars(values.amountCents).toFixed(2)}${values.receivedOn ? ` received on ${values.receivedOn}` : ""} (${values.month}).`,
+      data: {
+        id: input.id,
+        kind: "income",
+        month: values.month,
+        date: values.receivedOn,
+        label: values.label,
+        payer: values.payer,
+        amount: dollars(values.amountCents),
+        account_id: values.accountId,
+      },
+    };
+  }
+
+  const pending = await selectPendingIncomeItem(caller.userId, input.id);
+  if (pending) {
+    const values = {
+      receivedOn: input.date ?? pending.receivedOn,
+      label: input.label ?? pending.label,
+      payer: input.payer ?? pending.payer,
+      amountCents: amountCents ?? pending.amountCents,
+      accountId: input.account_id ?? pending.accountId,
+    };
+    await updatePendingIncomeRow(caller.userId, input.id, values);
+    return {
+      summary: `Updated the item waiting for review: ${values.label}, $${dollars(values.amountCents).toFixed(2)} received on ${values.receivedOn}. The user still approves it in Budget at ${REVIEW_URL}.`,
+      data: {
+        id: input.id,
+        kind: "pending",
+        date: values.receivedOn,
+        label: values.label,
+        payer: values.payer,
+        amount: dollars(values.amountCents),
+        account_id: values.accountId,
+      },
+    };
+  }
+
+  return { summary: NOT_FOUND, data: { id: input.id }, isError: true };
+}
+
+/**
+ * Deletes a take-home entry, or takes an item off the Review page (as
+ * rejecting it there does, its receipt copies included).
+ */
+export async function deleteIncome(
+  caller: McpCaller,
+  args: unknown,
+): Promise<ToolResult> {
+  const input = deleteIncomeInputSchema.parse(args);
+
+  const saved = await selectIncomeById(caller.userId, input.id);
+  // The web UI's undoable delete: the entry is kept in `undo_deletes`, and
+  // its receipt stays, until the undo window has passed.
+  if (saved && (await deleteIncomeWithUndoFor(caller.userId, input.id))) {
+    return {
+      summary: `Deleted take-home: ${saved.label}, $${dollars(saved.amountCents).toFixed(2)}${saved.receivedOn ? ` received on ${saved.receivedOn}` : ""} (${saved.month}). Tell the user exactly what you deleted, so they can add it back if it was the wrong one.`,
+      data: { id: input.id, kind: "income", deleted: true },
+    };
+  }
+
+  const pending = await selectPendingIncomeItem(caller.userId, input.id);
+  const gone = pending
+    ? await deletePendingIncome(caller.userId, input.id)
+    : null;
+  if (pending && gone) {
+    await discardReceiptFiles([gone.imagePathname, gone.filePathname]);
+    return {
+      summary: `Taken off Pending Review: ${pending.label}, $${dollars(pending.amountCents).toFixed(2)} received on ${pending.receivedOn}.`,
+      data: { id: input.id, kind: "pending", deleted: true },
+    };
+  }
+
+  return { summary: NOT_FOUND, data: { id: input.id }, isError: true };
 }

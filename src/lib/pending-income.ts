@@ -112,3 +112,39 @@ export const listIncomeInputSchema = z.object({
     .optional()
     .describe("Last day to include, as YYYY-MM-DD. Defaults to today."),
 });
+
+/** What `edit_income` takes. Only the fields given change. */
+export const editIncomeInputSchema = z.object({
+  id: z
+    .uuid()
+    .describe(
+      "A take-home entry's id, or an id from pending_review, both from list_income.",
+    ),
+  amount: dollars.optional().describe("New amount, in dollars."),
+  date: isoDate
+    .optional()
+    .describe(
+      "New day it was received, as YYYY-MM-DD. A take-home entry moves to that day's month.",
+    ),
+  label: label("Label")
+    .optional()
+    .describe("New name on the Take-home page, e.g. 'Drift Landscaping'."),
+  payer: label("Payer").optional().describe("New name of who sent it."),
+  account_id: z
+    .uuid()
+    .optional()
+    .describe(
+      "Move it to the chequing or savings account it really went into, from list_accounts. Only when the user says so.",
+    ),
+});
+
+export type EditIncomeInput = z.output<typeof editIncomeInputSchema>;
+
+/** What `delete_income` takes. */
+export const deleteIncomeInputSchema = z.object({
+  id: z
+    .uuid()
+    .describe(
+      "A take-home entry's id, or an id from pending_review, both from list_income.",
+    ),
+});
