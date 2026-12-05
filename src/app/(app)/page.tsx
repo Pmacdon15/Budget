@@ -28,6 +28,7 @@ import {
   TextSkeleton,
 } from "@/components/skeletons";
 import { StatCard } from "@/components/stat-card";
+import { TakeHomeNudge } from "@/components/take-home/take-home-nudge";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -41,6 +42,7 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { UpcomingBillsCard } from "@/components/upcoming-bills-card";
 import { getLatestIncome } from "@/dal/income";
+import { isTakeHomeNudgeDismissed } from "@/dal/nudges";
 import { getMonthOverview } from "@/dal/overview";
 import { getRecurringIncomeForMonth } from "@/dal/recurring-income";
 import { billsIncomeBase } from "@/lib/bills-share";
@@ -321,26 +323,25 @@ async function GettingStarted({ month }: MonthProp) {
   }
 
   if (current.incomeCents > 0) return null;
+  if (await isTakeHomeNudgeDismissed(m)) return null;
 
   const suggestion = suggestionFrom(latest);
   return (
-    <Card className="mb-6 border-amber-500/40 bg-amber-500/5">
-      <CardHeader>
-        <CardTitle>No take-home recorded for {monthLabel(m)}</CardTitle>
-        <CardDescription>
-          {suggestion
-            ? `Last time it was ${formatMoney(suggestion.amountCents)} from “${suggestion.label}”. Add this month's amount so your numbers are right.`
-            : "Add what landed in your account this month so your numbers are right."}
-        </CardDescription>
-        <CardAction>
-          <IncomeDialog
-            month={m}
-            suggestion={suggestion}
-            trigger={<Button size="sm">Add take-home</Button>}
-          />
-        </CardAction>
-      </CardHeader>
-    </Card>
+    <TakeHomeNudge
+      month={m}
+      description={
+        suggestion
+          ? `Last time it was ${formatMoney(suggestion.amountCents)} from “${suggestion.label}”. Add this month's amount so your numbers are right.`
+          : "Add what landed in your account this month so your numbers are right."
+      }
+      action={
+        <IncomeDialog
+          month={m}
+          suggestion={suggestion}
+          trigger={<Button size="sm">Add take-home</Button>}
+        />
+      }
+    />
   );
 }
 
