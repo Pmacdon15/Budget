@@ -60,24 +60,34 @@ export function uploadName(name: string): string | null {
   return trimmed ? trimmed.slice(0, MAX_UPLOAD_NAME) : null;
 }
 
-/** What `POST /api/receipts/upload` answers when the file was saved. */
+/** What was read off an uploaded file. */
+export type UploadReading = {
+  recognised: boolean;
+  fields: ScannedFields;
+  /** The reader couldn't be reached. */
+  unavailable?: boolean;
+  /** The scan limit was reached, so it wasn't read. */
+  limited?: string;
+  /** This kind of file can't be read (a .docx, say). */
+  unreadable?: boolean;
+};
+
+/** What `POST /api/receipts/upload` answers when the file was saved on an expense. */
 export type UploadResponse = {
   kind: Exclude<ReceiptKind, "details">;
   /** What was read off it. */
-  reading: {
-    recognised: boolean;
-    fields: ScannedFields;
-    /** The reader couldn't be reached. */
-    unavailable?: boolean;
-    /** The scan limit was reached, so it wasn't read. */
-    limited?: string;
-    /** This kind of file can't be read (a .docx, say). */
-    unreadable?: boolean;
-  };
+  reading: UploadReading;
   expense: {
     id: string;
     amountCents: number;
     /** How many expenses share this receipt: more than 1 for a split. */
     parts: number;
   };
+};
+
+/** What `POST /api/receipts/upload` answers when the file (a pay stub) was saved on a take-home entry. */
+export type IncomeUploadResponse = {
+  kind: Exclude<ReceiptKind, "details">;
+  reading: UploadReading;
+  income: { id: string; amountCents: number };
 };

@@ -48,9 +48,16 @@ const CLERK_PROTECT = "https://*.protect.clerk.com";
  * turned on in the Clerk dashboard: its script and card iframe come from
  * js.stripe.com, 3D Secure and redirect-based payment methods frame
  * hooks.stripe.com, and Elements calls api.stripe.com. Clock-out (a sibling
- * app) broke its checkout by leaving these out.
+ * app) broke its checkout by leaving these out. These are the Stripe.js
+ * directives from https://docs.stripe.com/security/guide#content-security-policy.
  */
 const STRIPE_SCRIPTS = ["https://js.stripe.com", "https://*.js.stripe.com"];
+/**
+ * Link, Stripe's saved-payment wallet, which the Payment Element offers when
+ * the Stripe account has it on: its sign-in UI is framed from, and calls,
+ * link.com subdomains, and shows images from them (same Stripe guide).
+ */
+const STRIPE_LINK = ["https://link.com", "https://*.link.com"];
 
 /**
  * The full policy, sent report-only. `clerkOrigin` is the Clerk Frontend API
@@ -76,8 +83,8 @@ export function reportOnlyPolicy(
     ].join(" "),
     // Clerk's components and Next inject inline styles.
     "style-src 'self' 'unsafe-inline'",
-    // Clerk avatars; receipt previews are blob: object URLs.
-    "img-src 'self' data: blob: https://img.clerk.com",
+    // Clerk avatars; receipt previews are blob: object URLs; Stripe Link images.
+    "img-src 'self' data: blob: https://img.clerk.com https://*.link.com",
     // next/font self-hosts the Geist fonts.
     "font-src 'self' data:",
     [
@@ -89,6 +96,7 @@ export function reportOnlyPolicy(
       "https://*.clerk-telemetry.com",
       "https://img.clerk.com",
       "https://api.stripe.com",
+      ...STRIPE_LINK,
     ].join(" "),
     [
       "frame-src 'self'",
@@ -97,6 +105,7 @@ export function reportOnlyPolicy(
       CLERK_PROTECT,
       ...STRIPE_SCRIPTS,
       "https://hooks.stripe.com",
+      ...STRIPE_LINK,
     ].join(" "),
     // Clerk runs a blob: worker.
     "worker-src 'self' blob:",

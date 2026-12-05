@@ -7,6 +7,8 @@ import {
   selectExpenseById,
   setExpenseReceipt,
 } from "@/db/expenses";
+import { selectIncomeById } from "@/db/income";
+import { setIncomeReceipt } from "@/db/receipt-files";
 import { emailDocument, emailHtmlToText } from "@/lib/email-html";
 import type { ReceiptDetails } from "@/lib/pending-expenses";
 import {
@@ -32,15 +34,17 @@ import {
 } from "@/lib/receipt-store";
 import {
   classifyUpload,
+  type IncomeUploadResponse,
   isReadableText,
+  type UploadReading,
   type UploadResponse,
   uploadName,
 } from "@/lib/receipt-upload";
 
 /*
- * A file the user uploads in Budget as one of their expenses' receipt: a PDF,
- * a photo, an email (HTML) or any other file. It replaces the receipt the
- * expense had (on every part of a split). PDFs, photos and text are read
+ * A file the user uploads in Budget as one of their expenses' receipt (or a
+ * take-home entry's pay stub): a PDF, a photo, an email (HTML) or any other
+ * file. It replaces the receipt the expense had (on every part of a split). PDFs, photos and text are read
  * with AI, counted against the same scan limit as photo scans, so the user
  * can confirm the amount. Called by the upload route with the Clerk user id
  * it already checked.
@@ -87,15 +91,19 @@ function readableOf(
   return null;
 }
 
-export async function uploadExpenseReceipt(
+/**
+ * Stores the file and reads it (when it can be read and the scan limit
+ * allows), returning the receipt to save on its target. Throws an
+ * UploadError when it can't be kept.
+ */
+async function storeUpload(
   userId: string,
-  expenseId: string,
   upload: Upload,
-): Promise<UploadResponse> {
-  // The expense first, so a wrong id stores and reads nothing.
-  const expense = await selectExpenseById(userId, expenseId);
-  if (!expense) throw new UploadError("That expense wasn't found.", 404);
-
+): Promise<{
+  details: ReceiptDetails;
+  kind: UploadResponse["kind"];
+  reading: UploadReading;
+}> {
   const kind = classifyUpload(upload.bytes, upload.name, upload.type);
   const name = uploadName(upload.name);
   let html: string | null = null;
@@ -192,14 +200,8 @@ export async function uploadExpenseReceipt(
     );
   }
 
-  const saved = await setExpenseReceipt(userId, expenseId, details);
-  if (!saved) {
-    await discardReceiptFiles([details.imagePathname, details.filePathname]);
-    throw new UploadError("That expense wasn't found.", 404);
-  }
-  await discardReceiptFiles(saved.replacedFiles);
-
   return {
+    details,
     kind: kind === "photo" ? "photo" : (details.fileKind ?? "file"),
     reading: {
       recognised: reading?.recognised ?? false,
@@ -208,10 +210,61 @@ export async function uploadExpenseReceipt(
       ...(limited ? { limited } : {}),
       ...(readable ? {} : { unreadable: true }),
     },
+  };
+}
+
+export async function uploadExpenseReceipt(
+  userId: string,
+  expenseId: string,
+  upload: Upload,
+): Promise<UploadResponse> {
+  // The expense first, so a wrong id stores and reads nothing.
+  const expense = await selectExpenseById(userId, expenseId);
+  if (!expense) throw new UploadError("That expense wasn't found.", 404);
+
+  const { details, kind, reading } = await storeUpload(userId, upload);
+  const saved = await setExpenseReceipt(userId, expenseId, details);
+  if (!saved) {
+    await discardReceiptFiles([details.imagePathname, details.filePathname]);
+    throw new UploadError("That expense wasn't found.", 404);
+  }
+  await discardReceiptFiles(saved.replacedFiles);
+
+  return {
+    kind,
+    reading,
     expense: {
       id: expense.id,
       amountCents: expense.amountCents,
       parts: Math.max(1, await countExpensesSharingReceipt(userId, expenseId)),
     },
+  };
+}
+
+/**
+ * A pay stub (or any file) the user uploads for one of their take-home
+ * entries, such as a repeating paycheque they added by hand. It replaces the
+ * receipt the entry had; nothing else about the entry changes here.
+ */
+export async function uploadIncomeReceipt(
+  userId: string,
+  incomeId: string,
+  upload: Upload,
+): Promise<IncomeUploadResponse> {
+  const entry = await selectIncomeById(userId, incomeId);
+  if (!entry) throw new UploadError("That take-home entry wasn't found.", 404);
+
+  const { details, kind, reading } = await storeUpload(userId, upload);
+  const saved = await setIncomeReceipt(userId, incomeId, details);
+  if (!saved) {
+    await discardReceiptFiles([details.imagePathname, details.filePathname]);
+    throw new UploadError("That take-home entry wasn't found.", 404);
+  }
+  await discardReceiptFiles(saved.replacedFiles);
+
+  return {
+    kind,
+    reading,
+    income: { id: entry.id, amountCents: entry.amountCents },
   };
 }

@@ -10,7 +10,7 @@ This guide explains how the assistant is meant to use it. The same rules are sen
 2. When it asks, sign in with your Budget account. The assistant only ever sees your own data.
 3. Make sure the assistant can read your email too (for Claude, connect Gmail). Budget never reads your email itself; the assistant reads it with its own email tools and tells Budget what it found. Then ask something like *"Go through my email from this month for bills and receipts and add them to Budget."*
 
-If your app can't sign in with OAuth, open **Review** in Budget, choose **Create API key**, and give the app the URL plus the key. You can revoke a key there at any time.
+If your app can't sign in with OAuth, open **Review** in Budget, choose **Create API key**, choose when it expires (90 days unless you pick 30 days, a year or never), and give the app the URL plus the key. When a key expires the app stops working until you give it a new one. You can revoke a key there at any time.
 
 ### Apps that ask for a Client ID
 
@@ -28,6 +28,11 @@ The app then signs you in to Budget like any other. If it can't do OAuth at all,
 Budget accepts an access token from Clerk only when it was issued for Budget's MCP server: if the token names the resource it's for (its `aud`), that must be `https://budget.patmac.ca/api/mcp` (or on a preview, that preview's `/api/mcp`). A token another app got from the same Clerk instance for its own API is refused.
 
 To go further and accept only some apps, set `MCP_OAUTH_CLIENT_IDS` to a comma-separated list of Clerk OAuth client IDs. Leave it unset if you connect Claude, ChatGPT or Gemini by URL: they register themselves and get a new client ID each time, so a fixed list would lock them out. Refused tokens are logged (client ID and audience, never the token).
+
+A token that names no resource at all (no `aud`, or only its own client ID) is still accepted by default, because Clerk doesn't always set `aud` and some clients don't send a resource indicator. That leaves one gap: a token another app gets from the same Clerk instance without naming a resource would also work here. Two ways to close it:
+
+- **Give Budget its own Clerk instance (recommended).** Don't share Budget's Clerk application with other apps. Then the only OAuth clients that can get a token are the ones that connect to Budget.
+- **Require the audience.** Set `MCP_OAUTH_REQUIRE_AUDIENCE=true` (or `1`) to refuse every token that doesn't name this MCP server in its `aud`. Only tokens a client asked for with `resource=https://budget.patmac.ca/api/mcp` (RFC 8707) then work. Before you turn it on, check that every client you use sends `resource`: use each one with Budget, then search the logs (Vercel → Logs) for `MCP: accepted an OAuth access token that names no resource`. Each such line names a client ID whose tokens would be refused. If none appear, it's safe to turn on. If a client stops working afterwards, look for `MCP: an OAuth access token was refused: ... MCP_OAUTH_REQUIRE_AUDIENCE is on`, and unset the variable (or reconnect the client) to restore it. API keys aren't affected.
 
 ### Gemini
 
@@ -60,7 +65,7 @@ The Review page shows the same steps under **Using Gemini?**, with the URLs of t
 10. **A payment that names its bill pays that bill.** An e-Transfer you sent with the message *"rent"* is the Rent bill being paid. The assistant finds it in `list_fixed_bills` and calls `mark_bill_paid` for that month, instead of adding an expense. If the amount differs from the bill, it tells you and offers `edit_fixed_bill`. If you have no Rent bill yet, it asks to add one (`add_fixed_bill`, Housing), then marks it paid. Money you *received* isn't a bill payment.
 11. **New price? Ask, then change it from that month.** If a bill email shows a different amount (internet going from $85 to $95, say), tell the user the old and new amounts. Once they agree, call `edit_fixed_bill` with `from_month` set to that bill's month. Earlier months keep the old price.
 12. **Bank balance is set, never subtracted.** When an alert states the balance of your main chequing account, the assistant calls `sync_bank_balance` with what the bank reports. When it names another account, it uses `update_account_balance`; for a statement, `record_statement` (see Accounts below). Charges dated before that day are already in the bank's number, so approving them from Review later won't take them off again. Don't also `add_expense` a charge just because a bank alert mentions it: the bill or receipt is what gets added.
-13. **Edit and delete only when asked.** `edit_expense`, `delete_expense`, `edit_fixed_bill`, `edit_income` and `delete_income` are only for when the user explicitly asks or agrees to change a specific item. Find its id with `list_expenses`, `list_fixed_bills` or `list_income` and confirm which one first. They're marked destructive, so most apps ask permission before running them.
+13. **Edit and delete only when asked.** `edit_expense`, `delete_expense`, `edit_fixed_bill`, `edit_income` and `delete_income` are only for when the user explicitly asks or agrees to change a specific item. Find its id with `list_expenses`, `list_fixed_bills` or `list_income` and confirm which one first. They're marked destructive, so most apps ask permission before running them. So is every tool that replaces or removes something already saved (a balance, a statement, a receipt, a bill payment or link); only tools that add something new, or send it to Review, are not.
 14. **Never invent anything.** Use amounts exactly as written, in dollars (`45.67`), dates as `YYYY-MM-DD` and months as `YYYY-MM`. If the email doesn't say, ask or skip it. Refunds aren't new expenses. Transfers between your own accounts and credit card or line of credit payments aren't expenses either: they're recorded with `record_transfer`.
 15. **Say where it came from.** Pass a short `source` (sender and subject) with each `add_expense`, so the user can tell what it was when reviewing.
 
@@ -127,23 +132,23 @@ In Budget, receipts show next to the expense on **Spending**, the item on **Revi
 | `list_income` | Take-home entries and income waiting for review between two dates (default: the last 31 days), with who paid, the account and whether each has a receipt | No |
 | `add_income` | Sends money you received to Pending Review: `amount`, `date`, `payer`, optional `label`, `account_id`, `source`, `receipt`, `allow_duplicate`. Approving makes it take-home and deposits it | Adds to review only |
 | `edit_income` | Changes a take-home entry or income waiting for review: `id` (from `list_income`) plus only the fields that change (`amount`, `date`, `label`, `payer`, `account_id`). A new date moves a take-home entry to that month | Yes (destructive) |
-| `delete_income` | Deletes a take-home entry, or takes income waiting for review off Review (like rejecting it): `id` | Yes (destructive) |
+| `delete_income` | Deletes a take-home entry the same way deleting it in Budget does, or takes income waiting for review off Review (like rejecting it): `id` | Yes (destructive) |
 | `mark_expense_paid` | Marks an unpaid expense (or pending item) paid on `paid_on`, so it comes off the balance | Yes |
-| `attach_receipt` | Adds or replaces a receipt on an expense (`expense_id`), pending item (`pending_id`) or fixed bill payment (`fixed_bill_id` + `month`): its details plus a JPEG, the email's PDF, or the email itself. The same email again answers `already_attached` | Yes |
+| `attach_receipt` | Adds or replaces a receipt on an expense (`expense_id`), pending item (`pending_id`) or fixed bill payment (`fixed_bill_id` + `month`): its details plus a JPEG, the email's PDF, or the email itself. The same email again answers `already_attached` | Yes (destructive) |
 | `read_receipt` | What a saved expense's (`expense_id`) or pending item's (`pending_id`) receipt says: merchant, date, amounts, currency and text, including a PDF or file you uploaded in Budget. With `read_file: true` it reads the PDF, photo or email again with AI (one receipt scan). It never changes anything | No |
-| `sync_bank_balance` | Sets the bank balance (your primary chequing account) to what the bank reported: `balance` (negative when overdrawn), optional `source` | Yes |
+| `sync_bank_balance` | Sets the bank balance (your primary chequing account) to what the bank reported: `balance` (negative when overdrawn), optional `source` | Yes (destructive) |
 | `list_accounts` | Your accounts with ids, institutions, last four digits and balances now, accounts waiting for review (`include_proposed: false` to leave them out), net chequing and this month's leftover spend | No |
 | `propose_account` | Proposes a new account (`type`, `institution`, `last_four`, optional `name`, `balance`, `as_of`, credit details). It goes to Pending Review; nothing is created until you approve it | Adds to review only |
-| `update_account_balance` | Sets one account's balance (`account_id`, or `institution` plus `last_four`) with `as_of` and `source`. Never replaces a newer balance with an older one | Yes |
-| `record_statement` | Records a statement (`institution`, `last_four`, `closing_date`, `balance`, optional minimum payment, due date, limit, available credit, `pdf_base64`). Proposes a new account for review when none matches. The same statement twice changes nothing | Yes |
+| `update_account_balance` | Sets one account's balance (`account_id`, or `institution` plus `last_four`) with `as_of` and `source`. Never replaces a newer balance with an older one | Yes (destructive) |
+| `record_statement` | Records a statement (`institution`, `last_four`, `closing_date`, `balance`, optional minimum payment, due date, limit, available credit, `pdf_base64`). Proposes a new account for review when none matches. The same statement twice changes nothing | Yes (destructive) |
 | `record_transfer` | Records money moved between two accounts (`from_account_id`, `to_account_id`, `amount`, `date`), like a credit card payment. Never an expense | Yes |
 | `add_fixed_bill` | Adds a monthly bill: `name`, `category`, `amount`, optional `due_day`, `start_month`, `merchant`, `match_keywords`, `is_estimate` | Yes |
 | `edit_fixed_bill` | Changes a bill from `from_month` on: `amount`, `name`, `category`, `due_day` | Yes (destructive) |
-| `mark_bill_paid` | Marks a fixed bill paid for a `month`. With `paid_on` it comes off the balance; with `expense_id` it merges that saved expense into the bill so it counts once (`update_amount: true` also takes its amount) | Yes |
-| `convert_expense_to_fixed_bill` | Makes a saved expense (`expense_id`) a fixed bill, linked as its first paid month, or marks a pending item (`pending_id`) a subscription | Yes |
-| `unlink_fixed_bill` | Makes a linked or converted charge a normal expense again; the bill stays | Yes |
+| `mark_bill_paid` | Marks a fixed bill paid for a `month`. With `paid_on` it comes off the balance; with `expense_id` it merges that saved expense into the bill so it counts once (`update_amount: true` also takes its amount) | Yes (destructive) |
+| `convert_expense_to_fixed_bill` | Makes a saved expense (`expense_id`) a fixed bill, linked as its first paid month, or marks a pending item (`pending_id`) a subscription | Yes (destructive) |
+| `unlink_fixed_bill` | Makes a linked or converted charge a normal expense again; the bill stays | Yes (destructive) |
 | `edit_expense` | Changes a saved expense: `id` plus only the fields that change (`amount`, `date`, `description`, `category`, `account_id`) | Yes (destructive) |
-| `delete_expense` | Deletes a saved expense: `id` | Yes (destructive) |
+| `delete_expense` | Deletes a saved expense: `id`, the same way deleting it in Budget does | Yes (destructive) |
 
 ## Examples
 

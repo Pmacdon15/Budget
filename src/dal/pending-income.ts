@@ -90,11 +90,17 @@ export async function approveIncome(id: string, splitBillId?: string | null) {
   const item = await selectPendingIncomeItem(userId, id);
   if (!item) throw new NotFoundError(GONE);
   const match = await recurringMatchFor(userId, item);
-  if (
-    match?.mergeIntoIncomeId &&
-    (await approvePendingIncomeInto(userId, id, match.mergeIntoIncomeId))
-  ) {
-    return;
+  if (match?.mergeIntoIncomeId) {
+    const filled = await approvePendingIncomeInto(
+      userId,
+      id,
+      match.mergeIntoIncomeId,
+    );
+    if (filled) {
+      // The entry kept the pay stub the user attached: the deposit's copy goes.
+      await Promise.all(filled.unusedFiles.map((p) => deleteReceiptImage(p)));
+      return;
+    }
   }
   if (!(await approvePendingIncome(userId, id, null, match?.recurringId))) {
     throw new NotFoundError(GONE);

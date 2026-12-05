@@ -223,7 +223,7 @@ export function registerBudgetTools(server: McpServer) {
       inputSchema: portable(syncBankBalanceInputSchema),
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: true,
         openWorldHint: false,
       },
@@ -257,7 +257,7 @@ export function registerBudgetTools(server: McpServer) {
     {
       title: "Delete a saved expense",
       description:
-        "Permanently deletes a saved expense. Only use this when the user explicitly asks to delete a specific expense; confirm which one first (find its id with list_expenses). Never use it on your own initiative or to clean up duplicates without asking.",
+        "Deletes a saved expense (and its receipt, unless another part of a split still uses it) the same way deleting it in Budget does. Only use this when the user explicitly asks to delete a specific expense; confirm which one first (find its id with list_expenses). Never use it on your own initiative or to clean up duplicates without asking. Afterwards, tell the user exactly what you deleted.",
       inputSchema: portable(deleteExpenseInputSchema),
       annotations: {
         readOnlyHint: false,
@@ -295,11 +295,11 @@ export function registerBudgetTools(server: McpServer) {
     {
       title: "Attach a receipt",
       description:
-        "Saves a bill or receipt email as the receipt of a saved expense (expense_id), an item waiting for review (pending_id), a fixed bill's payment for a month (fixed_bill_id + month, once it's marked paid), or a take-home entry (income_id, from list_income), replacing the one it has. The user can then open and download it in Budget. Send what the receipt says (merchant, date, subtotal, tax, total, text) plus one copy to keep: the email's PDF attachment (pdf_base64), or a JPEG of it (image_jpeg_base64), or, when the email has no attachment, the email itself (email.html or email.text). Always send email.message_id, subject, from and date. Sending the same email again changes nothing, so it's safe to retry. Replacing a receipt on a split expense changes it for every part.",
+        "Saves a bill or receipt email as the receipt of a saved expense (expense_id), an item waiting for review (pending_id), a fixed bill's payment for a month (fixed_bill_id + month, once it's marked paid), a take-home entry (income_id, from list_income: e.g. the pay stub for a paycheque already recorded from a bank alert or added by hand), or income waiting for review (pending_id from list_income), replacing the one it has. The user can then open and download it in Budget. Send what the receipt says (merchant, date, subtotal, tax, total, text) plus one copy to keep: the email's PDF attachment (pdf_base64), or a JPEG of it (image_jpeg_base64), or, when the email has no attachment, the email itself (email.html or email.text). Always send email.message_id, subject, from and date. Sending the same email again changes nothing, so it's safe to retry. Replacing a receipt on a split expense changes it for every part.",
       inputSchema: portable(attachReceiptInputSchema),
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: true,
         openWorldHint: false,
       },
@@ -386,7 +386,7 @@ export function registerBudgetTools(server: McpServer) {
       inputSchema: portable(markBillPaidInputSchema),
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: true,
         openWorldHint: false,
       },
@@ -422,7 +422,7 @@ export function registerBudgetTools(server: McpServer) {
       inputSchema: portable(convertExpenseToFixedBillInputSchema),
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: false,
         openWorldHint: false,
       },
@@ -442,7 +442,7 @@ export function registerBudgetTools(server: McpServer) {
       inputSchema: portable(unlinkFixedBillInputSchema),
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: true,
         openWorldHint: false,
       },
@@ -475,7 +475,7 @@ export function registerBudgetTools(server: McpServer) {
     {
       title: "List income",
       description:
-        "The user's take-home entries and income waiting for review between two dates (default: the last 31 days), with who paid, the amount, the account and whether each has a receipt. Use it to check whether a payment is already recorded before add_income.",
+        "The user's take-home entries and income waiting for review between two dates (default: the last 31 days), with who paid, the amount, the account, the repeating paycheque each is (if any) and whether each has a receipt, plus the user's repeating paycheques and the months each was added. Use it to check whether a payment is already recorded before add_income, and to find the entry to attach a pay stub to (attach_receipt with income_id).",
       inputSchema: portable(listIncomeInputSchema),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -508,7 +508,7 @@ export function registerBudgetTools(server: McpServer) {
     {
       title: "Delete income",
       description:
-        "Permanently deletes a take-home entry, or takes income waiting for review off the Review page (as rejecting it in Budget does). Only use this when the user explicitly asks to delete a specific payment; confirm which one first (find its id with list_income). Never use it on your own initiative or to clean up duplicates without asking.",
+        "Deletes a take-home entry the same way deleting it in Budget does, or takes income waiting for review off the Review page (as rejecting it in Budget does). Only use this when the user explicitly asks to delete a specific payment; confirm which one first (find its id with list_income). Never use it on your own initiative or to clean up duplicates without asking. Afterwards, tell the user exactly what you deleted.",
       inputSchema: portable(deleteIncomeInputSchema),
       annotations: {
         readOnlyHint: false,
@@ -563,7 +563,7 @@ export function registerBudgetTools(server: McpServer) {
       inputSchema: portable(updateAccountBalanceInputSchema),
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: true,
         openWorldHint: false,
       },
@@ -583,7 +583,7 @@ export function registerBudgetTools(server: McpServer) {
       inputSchema: portable(recordStatementInputSchema),
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: true,
         openWorldHint: false,
       },

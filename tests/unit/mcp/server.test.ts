@@ -127,23 +127,59 @@ describe("Budget MCP server", () => {
     );
   });
 
-  it("doesn't mark adding, syncing or marking paid as destructive", () => {
-    for (const name of [
-      "add_expense",
-      "sync_bank_balance",
-      "mark_expense_paid",
-      "mark_bill_paid",
-      "attach_receipt",
-      "add_fixed_bill",
-      "propose_account",
-      "update_account_balance",
-      "record_statement",
-      "record_transfer",
-      "add_income",
-    ]) {
+  // A tool that overwrites or removes something already stored is
+  // destructive, so clients ask before running it: an AI reading untrusted
+  // email shouldn't be able to replace a balance or a receipt unprompted.
+  const overwriting = [
+    "sync_bank_balance",
+    "update_account_balance",
+    "record_statement",
+    "attach_receipt",
+    "mark_bill_paid",
+    "convert_expense_to_fixed_bill",
+    "unlink_fixed_bill",
+    "edit_expense",
+    "edit_fixed_bill",
+    "delete_expense",
+    "edit_income",
+    "delete_income",
+  ];
+  const additive = [
+    "add_expense",
+    "add_fixed_bill",
+    "add_income",
+    "propose_account",
+    "record_transfer",
+    "mark_expense_paid",
+  ];
+
+  it("marks every tool that overwrites or removes stored data as destructive", () => {
+    for (const name of overwriting) {
+      expect(tools.get(name)?.annotations?.readOnlyHint, name).toBe(false);
+      expect(tools.get(name)?.annotations?.destructiveHint, name).toBe(true);
+    }
+  });
+
+  it("doesn't mark adding as destructive", () => {
+    for (const name of additive) {
       expect(tools.get(name)?.annotations?.readOnlyHint, name).toBe(false);
       expect(tools.get(name)?.annotations?.destructiveHint, name).toBe(false);
     }
+  });
+
+  it("classifies every tool that writes", () => {
+    const writing = [...tools]
+      .filter(([, config]) => config.annotations?.readOnlyHint !== true)
+      .map(([name]) => name)
+      .sort();
+    expect(writing).toEqual([...overwriting, ...additive].sort());
+  });
+
+  it("tells the AI to report a delete to the user", () => {
+    expect(tools.get("delete_expense")?.description).toMatch(
+      /tell the user exactly what you deleted/,
+    );
+    expect(tools.get("delete_expense")?.description).not.toMatch(/Permanently/);
   });
 
   it("takes arguments for every tool that needs them", () => {

@@ -2,7 +2,10 @@
 
 import { runAction } from "@/actions/run-action";
 import * as dal from "@/dal/api-keys";
-import { type ApiKeyNameFormValues, apiKeyNameSchema } from "@/lib/api-keys";
+import {
+  type CreateApiKeyFormValues,
+  createApiKeySchema,
+} from "@/lib/api-keys";
 import { idSchema } from "@/lib/schemas";
 import type { ActionResult } from "@/lib/types";
 
@@ -12,11 +15,12 @@ export type CreatedKeyResult =
   | Exclude<ActionResult, { ok: true }>;
 
 export async function createApiKey(
-  values: ApiKeyNameFormValues,
+  values: CreateApiKeyFormValues,
 ): Promise<CreatedKeyResult> {
   let key = "";
   const result = await runAction(async () => {
-    key = await dal.createApiKey(apiKeyNameSchema.parse(values).name);
+    const { name, expiresIn } = createApiKeySchema.parse(values);
+    key = await dal.createApiKey(name, expiresIn);
   });
   return result.ok ? { ok: true, key } : result;
 }

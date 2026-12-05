@@ -16,7 +16,31 @@ export type ApiKey = {
   prefix: string;
   createdAt: string;
   lastUsedAt: string | null;
+  /** When it stops working, or null if it never expires. */
+  expiresAt: string | null;
+  /** True once `expiresAt` has passed: the key no longer works. */
+  expired: boolean;
 };
+
+/** How long a new key works for. `never` keeps it until it's revoked. */
+export const API_KEY_EXPIRIES = [
+  { value: "30d", label: "30 days", days: 30 },
+  { value: "90d", label: "90 days", days: 90 },
+  { value: "1y", label: "1 year", days: 365 },
+  { value: "never", label: "Never", days: null },
+] as const;
+
+export type ApiKeyExpiry = (typeof API_KEY_EXPIRIES)[number]["value"];
+
+export const DEFAULT_API_KEY_EXPIRY: ApiKeyExpiry = "90d";
+
+export const apiKeyExpirySchema = z.enum(["30d", "90d", "1y", "never"], {
+  error: "Pick when the key expires",
+});
+
+/** Days until a key with this expiry stops working, or null for never. */
+export const apiKeyExpiryDays = (expiry: ApiKeyExpiry): number | null =>
+  API_KEY_EXPIRIES.find((option) => option.value === expiry)?.days ?? null;
 
 export const apiKeyNameSchema = z.object({
   name: z
@@ -27,3 +51,10 @@ export const apiKeyNameSchema = z.object({
 });
 
 export type ApiKeyNameFormValues = z.input<typeof apiKeyNameSchema>;
+
+/** A new key: its name and how long it works for (90 days unless chosen). */
+export const createApiKeySchema = apiKeyNameSchema.extend({
+  expiresIn: apiKeyExpirySchema.default(DEFAULT_API_KEY_EXPIRY),
+});
+
+export type CreateApiKeyFormValues = z.input<typeof createApiKeySchema>;

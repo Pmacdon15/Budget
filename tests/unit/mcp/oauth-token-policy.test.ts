@@ -3,7 +3,9 @@ import {
   acceptedAudiences,
   allowedOAuthClientIds,
   audienceList,
+  audienceRequired,
   oauthTokenRejection,
+  resourceAudiences,
   type VerifiedOAuthToken,
 } from "@/mcp/oauth-token-policy";
 
@@ -28,6 +30,28 @@ describe("allowedOAuthClientIds", () => {
     expect(allowedOAuthClientIds(" a ,b,, c")).toEqual(
       new Set(["a", "b", "c"]),
     );
+  });
+});
+
+describe("audienceRequired", () => {
+  it("is on only for true or 1", () => {
+    for (const value of ["true", "TRUE", " 1 ", "True"]) {
+      expect(audienceRequired(value)).toBe(true);
+    }
+    for (const value of [undefined, "", "0", "false", "yes", "on"]) {
+      expect(audienceRequired(value)).toBe(false);
+    }
+  });
+});
+
+describe("resourceAudiences", () => {
+  it("drops the token's own client id", () => {
+    expect(
+      resourceAudiences(
+        token({ audiences: ["client_a", "https://x/api/mcp"] }),
+      ),
+    ).toEqual(["https://x/api/mcp"]);
+    expect(resourceAudiences(token({ audiences: ["client_a"] }))).toEqual([]);
   });
 });
 
@@ -105,5 +129,65 @@ describe("oauthTokenRejection", () => {
     expect(oauthTokenRejection(token(), req())).toContain(
       "MCP_OAUTH_CLIENT_IDS",
     );
+  });
+
+  describe("with MCP_OAUTH_REQUIRE_AUDIENCE on", () => {
+    it("refuses a token without an audience, or whose only audience is its client", () => {
+      expect(oauthTokenRejection(token(), req(), null, true)).toContain(
+        "MCP_OAUTH_REQUIRE_AUDIENCE",
+      );
+      expect(
+        oauthTokenRejection(
+          token({ audiences: ["client_a"] }),
+          req(),
+          null,
+          true,
+        ),
+      ).toContain("MCP_OAUTH_REQUIRE_AUDIENCE");
+    });
+
+    it("still accepts a token issued for this MCP server", () => {
+      expect(
+        oauthTokenRejection(
+          token({
+            audiences: ["client_a", "https://budget.patmac.ca/api/mcp"],
+          }),
+          req(),
+          null,
+          true,
+        ),
+      ).toBeNull();
+    });
+
+    it("still refuses a token issued for another resource", () => {
+      expect(
+        oauthTokenRejection(
+          token({ audiences: ["https://other.example/api/mcp"] }),
+          req(),
+          null,
+          true,
+        ),
+      ).toContain("audience");
+    });
+
+    it("names the client but never the token in its reason", () => {
+      const reason = oauthTokenRejection(token(), req(), null, true);
+      expect(reason).toContain('"client_a"');
+      expect(reason).not.toContain("oat_");
+    });
+
+    it("is read from MCP_OAUTH_REQUIRE_AUDIENCE by default", () => {
+      vi.stubEnv("MCP_OAUTH_REQUIRE_AUDIENCE", "true");
+      expect(oauthTokenRejection(token(), req(), null)).toContain(
+        "MCP_OAUTH_REQUIRE_AUDIENCE",
+      );
+      vi.stubEnv("MCP_OAUTH_REQUIRE_AUDIENCE", "");
+      expect(oauthTokenRejection(token(), req(), null)).toBeNull();
+    });
+  });
+
+  it("accepts a token without an audience by default", () => {
+    vi.stubEnv("MCP_OAUTH_REQUIRE_AUDIENCE", "");
+    expect(oauthTokenRejection(token(), req(), null)).toBeNull();
   });
 });

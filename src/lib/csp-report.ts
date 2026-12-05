@@ -118,13 +118,19 @@ export async function readCappedText(
 }
 
 /**
- * The caller's IP for rate limiting: the first `X-Forwarded-For` hop (set by
- * Vercel's edge), then `X-Real-IP`, else "unknown" so callers without either
- * share one bucket.
+ * The caller's IP for rate limiting. Vercel's edge sets `x-vercel-forwarded-for`
+ * and `x-real-ip` itself, overwriting anything the client sent, so those are
+ * trusted first. The first `X-Forwarded-For` hop is only a fallback for other
+ * hosts, where a client can spoof it. Without any of them, "unknown", so such
+ * callers share one bucket.
  */
 export function clientIp(req: Request) {
-  const forwarded = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const ip = forwarded || req.headers.get("x-real-ip")?.trim();
+  const firstHop = (name: string) =>
+    req.headers.get(name)?.split(",")[0]?.trim();
+  const ip =
+    firstHop("x-vercel-forwarded-for") ||
+    firstHop("x-real-ip") ||
+    firstHop("x-forwarded-for");
   return ip ? ip.slice(0, 64) : "unknown";
 }
 

@@ -1,7 +1,9 @@
 "use client";
 
+import { FileUp } from "lucide-react";
 import { ConfirmAction } from "@/components/forms/confirm-action";
 import { IncomeDialog } from "@/components/forms/income-dialog";
+import { PayStubUploadDialog } from "@/components/pay-stub-upload-dialog";
 import { RowActions } from "@/components/row-actions";
 import { useUndoToast } from "@/components/undo-toast";
 import type { IncomeEntry } from "@/lib/types";
@@ -16,6 +18,22 @@ export function IncomeActions({ entry }: { entry: IncomeEntry }) {
       renderEdit={(trigger) => (
         <IncomeDialog month={entry.month} entry={entry} trigger={trigger} />
       )}
+      extra={
+        // A split bill's share pays a bill down: it has no pay stub.
+        entry.splitBillId
+          ? undefined
+          : {
+              label: entry.receiptId ? "Replace pay stub" : "Add pay stub",
+              icon: <FileUp />,
+              render: (trigger) => (
+                <PayStubUploadDialog
+                  entry={entry}
+                  hasReceipt={Boolean(entry.receiptId)}
+                  trigger={trigger}
+                />
+              ),
+            }
+      }
       renderDelete={(trigger) => (
         <ConfirmAction
           trigger={trigger}

@@ -6,6 +6,10 @@ import { selectExpenseById, setExpenseReceipt } from "@/db/expenses";
 import { incomeExists } from "@/db/income";
 import { selectPendingExpense, setPendingReceipt } from "@/db/pending-expenses";
 import {
+  selectPendingIncomeItem,
+  setPendingIncomeReceipt,
+} from "@/db/pending-income";
+import {
   type ExistingReceipt,
   isSameReceipt,
   type ReceiptSource,
@@ -15,6 +19,7 @@ import {
   selectExpenseReceipt,
   selectExpenseSavedReceipt,
   selectIncomeReceipt,
+  selectPendingIncomeReceipt,
   selectPendingReceipt,
   selectPendingSavedReceipt,
   setBillPaymentReceipt,
@@ -320,6 +325,7 @@ type Target =
   | { kind: "expense"; id: string; existing: ExistingReceipt | null }
   | { kind: "pending"; id: string; existing: ExistingReceipt | null }
   | { kind: "income"; id: string; existing: ExistingReceipt | null }
+  | { kind: "pending_income"; id: string; existing: ExistingReceipt | null }
   | {
       kind: "fixed_bill_payment";
       fixedItemId: string;
@@ -359,14 +365,25 @@ async function findTarget(
     };
   }
   if (input.pending_id) {
-    if (!(await selectPendingExpense(userId, input.pending_id))) {
-      return notFound("pending item", "list_expenses");
+    if (await selectPendingExpense(userId, input.pending_id)) {
+      return {
+        kind: "pending",
+        id: input.pending_id,
+        existing: await selectPendingReceipt(userId, input.pending_id),
+      };
     }
-    return {
-      kind: "pending",
-      id: input.pending_id,
-      existing: await selectPendingReceipt(userId, input.pending_id),
-    };
+    // Income waiting for review: the pay stub for a deposit sent there.
+    if (await selectPendingIncomeItem(userId, input.pending_id)) {
+      return {
+        kind: "pending_income",
+        id: input.pending_id,
+        existing: await selectPendingIncomeReceipt(userId, input.pending_id),
+      };
+    }
+    return notFound(
+      "pending item",
+      "list_expenses (or list_income for income)",
+    );
   }
   const fixedItemId = String(input.fixed_bill_id);
   const month = String(input.month);
@@ -441,17 +458,21 @@ export async function attachReceiptFor(
         ? await setPendingReceipt(caller.userId, target.id, receipt)
         : target.kind === "income"
           ? await setIncomeReceipt(caller.userId, target.id, receipt)
-          : await setBillPaymentReceipt(
-              caller.userId,
-              target.fixedItemId,
-              target.month,
-              receipt,
-            );
+          : target.kind === "pending_income"
+            ? await setPendingIncomeReceipt(caller.userId, target.id, receipt)
+            : await setBillPaymentReceipt(
+                caller.userId,
+                target.fixedItemId,
+                target.month,
+                receipt,
+              );
   if (!result) {
     await discardReceiptFiles([receipt.imagePathname, receipt.filePathname]);
     return target.kind === "income"
       ? notFound("take-home entry", "list_income")
-      : notFound("expense", "list_expenses");
+      : target.kind === "pending_income"
+        ? notFound("pending item", "list_income")
+        : notFound("expense", "list_expenses");
   }
   await discardReceiptFiles(result.replacedFiles);
   const where =

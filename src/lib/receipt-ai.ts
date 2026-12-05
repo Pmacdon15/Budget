@@ -61,6 +61,7 @@ Rules:
 - Amounts are plain numbers in the receipt's currency (42.17), never strings.
 - currency is the ISO 4217 code the amounts are in (CAD, USD, EUR, ...). Set it when the receipt says or clearly shows it (a € sign, "USD", a French invoice in euros). Leave it out when it only shows a bare $ with nothing to say which dollar.
 - total is the amount charged, including tax and shipping (on a French invoice, the "Total TTC").
+- A pay stub or payroll statement: total is the net pay deposited (take-home), not the gross, merchant is the employer, and purchased_on is the pay date.
 - purchased_on is the purchase date as YYYY-MM-DD. Leave it out if you cannot read it.
 - Leave out any field you cannot read rather than guessing.
 - merchant is the store or business name as a person would say it ("Costco", not "COSTCO WHOLESALE #552").

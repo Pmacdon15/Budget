@@ -32,14 +32,13 @@ export const getRecurringIncomeForMonth = cache(
   async (month: string): Promise<RecurringIncomeForMonth[]> => {
     const userId = await requireUserId();
     const rows = await selectRecurringForMonth(userId, month);
-    return rows.map(({ addedCents, skipped, ...item }) => ({
+    return rows.map(({ added, skipped, ...item }) => ({
       ...item,
-      status:
-        addedCents != null
-          ? { state: "added", amountCents: addedCents }
-          : skipped
-            ? { state: "skipped" }
-            : { state: "expected" },
+      status: added
+        ? { state: "added", ...added }
+        : skipped
+          ? { state: "skipped" }
+          : { state: "expected" },
     }));
   },
 );
@@ -100,8 +99,10 @@ export async function stopRecurringIncome(id: string, fromMonth: string) {
   }
 }
 
-/** Adds this month's deposit at the amount that actually landed. */
-export async function recordRecurringIncome(input: RecordRecurringIncomeInput) {
+/** Adds this month's deposit at the amount that actually landed. Returns the new entry's id. */
+export async function recordRecurringIncome(
+  input: RecordRecurringIncomeInput,
+): Promise<string> {
   const userId = await currentUserIdOrThrow();
   const item = await ownRecurring(userId, input.recurringId);
   if (!isActiveIn(item, input.month)) throw new NotFoundError();
@@ -115,6 +116,7 @@ export async function recordRecurringIncome(input: RecordRecurringIncomeInput) {
       "That paycheque was already added for this month. Edit it in the list instead.",
     );
   }
+  return added;
 }
 
 export async function skipRecurringIncome(input: RecurringMonthInput) {

@@ -126,7 +126,7 @@ describe("report-only content security policy", () => {
       ]),
     );
     expect(directive(policy, "img-src")).toBe(
-      "img-src 'self' data: blob: https://img.clerk.com",
+      "img-src 'self' data: blob: https://img.clerk.com https://*.link.com",
     );
     expect(directive(policy, "worker-src")).toBe("worker-src 'self' blob:");
     expect(directive(policy, "style-src")).toBe(
@@ -146,6 +146,13 @@ describe("report-only content security policy", () => {
     }
     expect(sources(policy, "script-src")).toContain("https://js.stripe.com");
     expect(sources(policy, "connect-src")).toContain("https://api.stripe.com");
+    // Link, which the Payment Element offers when the Stripe account has it.
+    for (const name of ["frame-src", "connect-src"]) {
+      expect(sources(policy, name)).toEqual(
+        expect.arrayContaining(["https://link.com", "https://*.link.com"]),
+      );
+    }
+    expect(sources(policy, "img-src")).toContain("https://*.link.com");
     // Promoting frame-src to enforced carries the Stripe origins with it.
     expect(enforcedPolicy(policy, ["frame-src"])).toContain(
       "https://hooks.stripe.com",
@@ -209,7 +216,7 @@ describe("promoting report-only directives to enforced", () => {
   it("copies the promoted directives from the report-only policy", () => {
     const policy = enforcedPolicy(reportOnly, ["img-src", "connect-src"]);
     expect(policy).toContain(
-      "img-src 'self' data: blob: https://img.clerk.com",
+      "img-src 'self' data: blob: https://img.clerk.com https://*.link.com",
     );
     expect(policy).toContain("connect-src 'self' https://clerk.example.com");
     expect(policy.startsWith(BASE)).toBe(true);

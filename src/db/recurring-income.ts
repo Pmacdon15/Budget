@@ -1,9 +1,16 @@
 import "server-only";
 import { db, type Row } from "@/db/client";
+import { receiptKindOf } from "@/lib/receipt-files";
 import type {
   RecurringCandidate,
   RecurringIncome,
 } from "@/lib/recurring-income";
+
+function toDateString(value: unknown): string | null {
+  if (value == null) return null;
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  return String(value).slice(0, 10);
+}
 
 /** Raw SQL for repeating take-home. Callers (the DAL) handle auth and rules. */
 
@@ -19,11 +26,13 @@ const toRecurring = (r: Row): RecurringIncome => ({
 export async function selectRecurringForMonth(userId: string, month: string) {
   const rows = await db()`
     select r.id, r.label, r.amount_cents, r.start_month, r.end_month,
-           i.amount_cents as added_cents,
+           i.amount_cents as added_cents, i.id as income_id,
+           i.received_on, rc.id as receipt_id, rc.file_kind, rc.image_pathname,
            (s.recurring_id is not null) as skipped
     from recurring_income r
     left join income i
       on i.recurring_id = r.id and i.month = ${month} and i.user_id = r.user_id
+    left join receipts rc on rc.id = i.receipt_id and rc.user_id = i.user_id
     left join recurring_income_skips s
       on s.recurring_id = r.id and s.month = ${month} and s.user_id = r.user_id
     where r.user_id = ${userId}
@@ -33,7 +42,22 @@ export async function selectRecurringForMonth(userId: string, month: string) {
   `;
   return rows.map((r) => ({
     ...toRecurring(r),
-    addedCents: r.added_cents == null ? null : Number(r.added_cents),
+    added:
+      r.income_id == null
+        ? null
+        : {
+            incomeId: String(r.income_id),
+            amountCents: Number(r.added_cents),
+            receivedOn: toDateString(r.received_on),
+            receiptId: r.receipt_id == null ? null : String(r.receipt_id),
+            receiptKind:
+              r.receipt_id == null
+                ? null
+                : receiptKindOf({
+                    fileKind: r.file_kind,
+                    imagePathname: r.image_pathname,
+                  }),
+          },
     skipped: Boolean(r.skipped),
   }));
 }
@@ -124,13 +148,14 @@ export async function deleteRecurringRow(userId: string, id: string) {
 
 /**
  * Adds the month's deposit, linked to its repeating paycheque, and clears any
- * skip for that month. Returns false when it was already added.
+ * skip for that month. Returns the new entry's id, or null when it was
+ * already added.
  */
 export async function insertRecurringDeposit(
   userId: string,
   item: RecurringIncome,
   values: { month: string; amountCents: number; receivedOn: string | null },
-): Promise<boolean> {
+): Promise<string | null> {
   const [, inserted] = await db().transaction((sql) => [
     sql`
       delete from recurring_income_skips
@@ -151,7 +176,8 @@ export async function insertRecurringDeposit(
       returning id
     `,
   ]);
-  return (inserted?.length ?? 0) > 0;
+  const [row] = inserted ?? [];
+  return row ? String(row.id) : null;
 }
 
 export async function insertSkip(userId: string, id: string, month: string) {
@@ -179,7 +205,7 @@ export async function selectRecurringCandidates(
 ): Promise<RecurringCandidate[]> {
   const rows = await db()`
     select r.id, r.label, r.amount_cents, i.id as income_id,
-           (i.account_id is null and i.receipt_id is null) as placeholder
+           (i.account_id is null and i.payer is null) as placeholder
     from recurring_income r
     left join income i
       on i.recurring_id = r.id and i.month = ${month} and i.user_id = r.user_id

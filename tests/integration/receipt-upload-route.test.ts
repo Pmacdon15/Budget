@@ -179,4 +179,60 @@ describe("POST /api/receipts/upload", () => {
     signOut();
     expect((await send(id, PDF, "invoice.pdf")).status).toBe(401);
   });
+
+  it("saves a pay stub on a take-home entry and reads its net pay", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-test");
+    claudeReplies({ merchant: "Alpine Gases", total: 1639.73 });
+    const [entry] = await rows(
+      `insert into income (user_id, month, label, amount_cents)
+       values ('user_a', '2026-11', 'Paycheque', 160_000) returning id`,
+    );
+    const id = String(entry?.id);
+
+    const body = new FormData();
+    body.append("incomeId", id);
+    body.append("file", new File([PDF], "Pay stub.pdf"));
+    const response = await upload(
+      new Request("https://budget.test/api/receipts/upload", {
+        method: "POST",
+        body,
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      kind: "pdf",
+      reading: { fields: { totalCents: 163_973 } },
+      income: { id, amountCents: 160_000 },
+    });
+    const [saved] = await rows(
+      `select r.file_kind, r.file_name, i.amount_cents from income i
+       join receipts r on r.id = i.receipt_id where i.id = $1`,
+      [id],
+    );
+    // The amount only changes when the user confirms it.
+    expect(saved).toMatchObject({
+      file_kind: "pdf",
+      file_name: "Pay stub.pdf",
+      amount_cents: 160_000,
+    });
+  });
+
+  it("refuses someone else's take-home entry without storing anything", async () => {
+    const [entry] = await rows(
+      `insert into income (user_id, month, label, amount_cents)
+       values ('user_b', '2026-11', 'Paycheque', 160_000) returning id`,
+    );
+    vi.mocked(putReceiptFile).mockClear();
+    const body = new FormData();
+    body.append("incomeId", String(entry?.id));
+    body.append("file", new File([PDF], "Pay stub.pdf"));
+    const response = await upload(
+      new Request("https://budget.test/api/receipts/upload", {
+        method: "POST",
+        body,
+      }),
+    );
+    expect(response.status).toBe(404);
+    expect(putReceiptFile).not.toHaveBeenCalled();
+  });
 });

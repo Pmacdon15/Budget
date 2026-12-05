@@ -4,6 +4,7 @@ import {
   payBillWithExpenseFor,
 } from "@/dal/expense-bills";
 import { updateFixedItemFor } from "@/dal/fixed-items";
+import { deleteExpenseWithUndoFor } from "@/dal/undo";
 import { selectAccounts } from "@/db/accounts";
 import { selectBankBalance, upsertBankBalance } from "@/db/bank-balance";
 import {
@@ -12,7 +13,6 @@ import {
   unlinkExpenseFromBillRow,
 } from "@/db/bill-payments";
 import {
-  deleteExpenseRow,
   markExpensePaidRow,
   selectExpenseById,
   selectExpensesWithStatus,
@@ -74,7 +74,6 @@ import {
 import type { FixedItem } from "@/lib/types";
 import {
   attachReceiptFor,
-  discardReceiptFiles,
   EMAIL_LABEL,
   friendly,
   labelEmailNote,
@@ -448,19 +447,21 @@ export async function deleteExpense(
 ): Promise<ToolResult> {
   const input = deleteExpenseInputSchema.parse(args);
   const existing = await selectExpenseById(caller.userId, input.id);
-  const deleted = existing
-    ? await deleteExpenseRow(caller.userId, input.id)
+  // The web UI's undoable delete: the expense and its receipt are kept in
+  // `undo_deletes`, and the receipt's file stays in storage until the undo
+  // window has passed, instead of being removed here and now.
+  const undoId = existing
+    ? await deleteExpenseWithUndoFor(caller.userId, input.id)
     : null;
-  if (!existing || !deleted) {
+  if (!existing || !undoId) {
     return {
       summary: "No expense with that id. Call list_expenses to find it.",
       data: { id: input.id },
       isError: true,
     };
   }
-  await discardReceiptFiles([deleted.imagePathname, deleted.filePathname]);
   return {
-    summary: `Deleted: ${existing.description}, $${(existing.amountCents / 100).toFixed(2)} on ${existing.spentOn}.`,
+    summary: `Deleted: ${existing.description}, $${(existing.amountCents / 100).toFixed(2)} on ${existing.spentOn}. Tell the user exactly what you deleted, so they can add it back if it was the wrong one.`,
     data: { id: input.id, deleted: true },
   };
 }

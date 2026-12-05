@@ -160,7 +160,19 @@ describe("Review page", () => {
     expect(text).toContain("Muse");
     expect(text).toContain(created.key.slice(0, 10));
     expect(text).toContain("never used");
+    expect(text).toContain("expires");
     expect(text).not.toContain(created.key);
+  });
+
+  it("marks an expired key and one that never expires", async () => {
+    await createApiKey({ name: "Old key" });
+    await createApiKey({ name: "Forever key", expiresIn: "never" });
+    await rows(
+      "update api_keys set expires_at = now() - interval '1 day' where name = 'Old key'",
+    );
+    const text = await render();
+    expect(text).toContain("Expired");
+    expect(text).toContain("never expires");
   });
 
   it("keeps the connector URL in the static shell, but not the items", async () => {
