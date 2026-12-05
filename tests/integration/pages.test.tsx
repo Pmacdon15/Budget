@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dismissTakeHomeNudge } from "@/actions/nudges";
 import ExpensesPage from "@/app/(app)/expenses/page";
 import FixedPage from "@/app/(app)/fixed/page";
 import IncomePage from "@/app/(app)/income/page";
@@ -113,6 +114,34 @@ describe("Overview page", () => {
     expect(text).toContain("No take-home recorded for November 2026");
     expect(text).toContain("Last time it was $3,000.00 from “Paycheque”");
     expect(text).toContain("No spending logged");
+  });
+
+  it("hides the take-home nudge for a month once it's dismissed", async () => {
+    await seedMonth();
+    signInAs("user_a");
+    expect((await dismissTakeHomeNudge("2026-11")).ok).toBe(true);
+    // Dismissing twice is harmless.
+    expect((await dismissTakeHomeNudge("2026-11")).ok).toBe(true);
+
+    expect(await render(OverviewPage, "2026-11")).not.toContain(
+      "No take-home recorded",
+    );
+    // Other months still nudge.
+    expect(await render(OverviewPage, "2026-12")).toContain(
+      "No take-home recorded for December 2026",
+    );
+    // Another user's dismissal doesn't hide yours.
+    signInAs("user_b");
+    await dismissTakeHomeNudge("2026-12");
+    signInAs("user_a");
+    expect(await render(OverviewPage, "2026-12")).toContain(
+      "No take-home recorded for December 2026",
+    );
+  });
+
+  it("refuses to dismiss the take-home nudge for an invalid month", async () => {
+    signInAs("user_a");
+    expect((await dismissTakeHomeNudge("nope")).ok).toBe(false);
   });
 
   it("shows only the signed-in user's money", async () => {
