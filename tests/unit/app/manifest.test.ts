@@ -1,10 +1,11 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import manifest from "@/app/manifest";
 
 const ROOT = path.resolve(__dirname, "../../..");
 const APP_DIR = path.join(ROOT, "src/app");
+const PUBLIC_DIR = path.join(ROOT, "public");
 
 describe("web app manifest", () => {
   const m = manifest();
@@ -17,16 +18,32 @@ describe("web app manifest", () => {
     expect(m.display).toBe("standalone");
   });
 
-  it("uses the app's existing icons", () => {
-    const icons = m.icons ?? [];
+  it("uses icons that exist, including the sizes Android needs", () => {
+    const icons = [
+      ...(m.icons ?? []),
+      ...(m.shortcuts ?? []).flatMap((s) => s.icons ?? []),
+    ];
     expect(icons.length).toBeGreaterThan(0);
     for (const icon of icons) {
-      // Next serves app/icon.svg at /icon.svg and app/apple-icon.png at /apple-icon.png.
-      expect(existsSync(path.join(APP_DIR, icon.src.slice(1))), icon.src).toBe(
-        true,
-      );
+      // Next serves app/icon.svg at /icon.svg and public/icons/* at /icons/*.
+      const file = icon.src.slice(1);
+      const exists =
+        existsSync(path.join(APP_DIR, file)) ||
+        existsSync(path.join(PUBLIC_DIR, file));
+      expect(exists, icon.src).toBe(true);
     }
-    expect(icons.some((icon) => icon.sizes === "any")).toBe(true);
+    const sizes = (m.icons ?? []).map((icon) => icon.sizes);
+    expect(sizes).toEqual(
+      expect.arrayContaining(["any", "192x192", "512x512"]),
+    );
+    expect((m.icons ?? []).some((icon) => icon.purpose === "maskable")).toBe(
+      true,
+    );
+  });
+
+  it("matches the favicon: icon.svg has no dark-mode variant", () => {
+    const svg = readFileSync(path.join(APP_DIR, "icon.svg"), "utf8");
+    expect(svg).not.toContain("prefers-color-scheme");
   });
 
   it("has shortcuts to signed-in pages that exist", () => {
@@ -40,8 +57,7 @@ describe("web app manifest", () => {
 
   it("ships no service worker, so nothing signed-in is cached offline", () => {
     expect(m).not.toHaveProperty("serviceworker");
-    const publicDir = path.join(ROOT, "public");
-    const files = existsSync(publicDir) ? readdirSync(publicDir) : [];
+    const files = existsSync(PUBLIC_DIR) ? readdirSync(PUBLIC_DIR) : [];
     expect(files.filter((f) => /^(sw|service-worker).*\.js$/.test(f))).toEqual(
       [],
     );
