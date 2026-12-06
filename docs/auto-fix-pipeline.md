@@ -94,6 +94,7 @@ PR** with signed commits → **you** review and merge. Nothing merges by itself.
 | Claude pushes the branch but no PR appears | The "Allow GitHub Actions to create … pull requests" setting isn't saved, or the Claude app isn't installed. |
 | Vercel build `CssSyntaxError … SENTRY_TUNNEL` | `turbopackFileSystemCacheForBuild: false` is set. One-off: redeploy without the build cache. |
 | Nothing in Sentry | DSN variable set for Production, and production redeployed after it. |
+| A pipeline test's Claude run ends in seconds with no PR | The issue title must keep `Pipeline test <8 hex>:`. `claude.yml` reads the ID from it and tells Claude the fix; Claude won't follow the issue's own "add this line" text. |
 | Test page says your email isn't in `PIPELINE_TEST_EMAILS` | Add your verified sign-in email to that Vercel variable and redeploy. |
 
 To pause the pipeline, **Disable** the Sentry alert. Errors still collect in
