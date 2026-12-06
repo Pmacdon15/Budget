@@ -2,8 +2,10 @@ import type { MetadataRoute } from "next";
 
 /**
  * Web app manifest, served at /manifest.webmanifest, so Budget can be
- * installed to the home screen and open like an app. Icons are the existing
- * app/icon.svg and app/apple-icon.png. There is deliberately no service
+ * installed to the home screen and open like an app. Every icon (this
+ * manifest's, the tab favicon, /favicon.ico and apple-icon.png) is rendered
+ * from the same app/icon.svg artwork, so the installed app and the browser
+ * tab show the same mark. There is deliberately no service
  * worker: nothing signed-in or financial is cached offline.
  */
 export default function manifest(): MetadataRoute.Manifest {
@@ -23,10 +25,22 @@ export default function manifest(): MetadataRoute.Manifest {
     icons: [
       { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
       {
-        src: "/apple-icon.png",
-        sizes: "180x180",
+        src: "/icons/icon-192.png",
+        sizes: "192x192",
         type: "image/png",
         purpose: "any",
+      },
+      {
+        src: "/icons/icon-512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "any",
+      },
+      {
+        src: "/icons/icon-maskable-512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "maskable",
       },
     ],
     shortcuts: [
@@ -36,7 +50,7 @@ export default function manifest(): MetadataRoute.Manifest {
         description: "Open Spending to scan a receipt or add an expense.",
         url: "/expenses",
         icons: [
-          { src: "/apple-icon.png", sizes: "180x180", type: "image/png" },
+          { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
         ],
       },
       {
@@ -44,7 +58,7 @@ export default function manifest(): MetadataRoute.Manifest {
         short_name: "Report",
         url: "/report",
         icons: [
-          { src: "/apple-icon.png", sizes: "180x180", type: "image/png" },
+          { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
         ],
       },
     ],
