@@ -77,6 +77,8 @@ describe("proxy (Clerk middleware)", () => {
     "/sitemap.xml",
     "/opengraph-image",
     "/opengraph-image-1a2b3c",
+    // Sentry's browser error tunnel, used by signed-out pages too.
+    "/monitoring",
   ])("leaves %s public", async (path) => {
     const { protect } = await visit(path);
     expect(protect).not.toHaveBeenCalled();

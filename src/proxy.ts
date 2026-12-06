@@ -18,6 +18,9 @@ const isPublicRoute = createRouteMatcher([
   "/robots.txt",
   "/sitemap.xml",
   "/opengraph-image(.*)",
+  // Sentry's browser events (the tunnel in src/lib/sentry.ts): errors from
+  // signed-out pages must reach it too.
+  "/monitoring(.*)",
 ]);
 const isHome = createRouteMatcher(["/"]);
 
