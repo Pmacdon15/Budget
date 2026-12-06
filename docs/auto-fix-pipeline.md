@@ -59,6 +59,16 @@ PR** with signed commits → **you** review and merge. Nothing merges by itself.
    "Automatically expose System Environment Variables" is on, then
    **Redeploy** production.
 
+6. **Link the repo in Sentry** (so stack traces link to GitHub and Seer can
+   read the code). Sentry → Settings → Integrations → **GitHub** → Configure:
+   - On GitHub, make sure the Sentry app can see **Budget** (Configure →
+     Repository access → add `Budget`).
+   - Back in Sentry, **Repositories** → **Add repository** →
+     `Pmacdon15/Budget`.
+   - **Code Mappings** → **Add code mapping**: Project `budget`, Repo
+     `Pmacdon15/Budget`, Branch `main`, Stack trace root and Source code
+     root both empty (the app is at the repo root).
+
 ## Test it
 
 1. **The Action by itself:** open a GitHub issue describing a tiny real change,
