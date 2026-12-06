@@ -1,0 +1,87 @@
+# Auto-fix pipeline: Sentry → Linear → GitHub → Claude
+
+Same setup as pats-pretrips and clock-out-2.
+
+**What it does:** an error happens on the live site → **Sentry** catches it →
+Sentry creates a **Linear** issue with the `claude` label → Linear copies it to
+a **GitHub issue** → the **Claude Code** Action fixes it and opens a **draft
+PR** with signed commits → **you** review and merge. Nothing merges by itself.
+
+## Already done
+
+| What | Where |
+| --- | --- |
+| Sentry SDK: errors only, no personal data (`sendDefaultPii: false`, no tracing or replays), off without a DSN | `src/instrumentation.ts`, `src/instrumentation-client.ts`, `src/lib/sentry.ts`, `src/app/global-error.tsx` |
+| Source-map upload during the Vercel build (only when `SENTRY_AUTH_TOKEN` is set) | `next.config.ts` (`org: landscapefriend`, `project: budget`) |
+| Browser events go through the same-origin `/monitoring` tunnel, so the CSP (`connect-src 'self'`) and ad blockers don't block them. The proxy leaves it public so signed-out pages can report too. | `src/lib/sentry.ts`, `src/proxy.ts` |
+| The GitHub Action. It starts when an issue gets the `claude` label, or when an owner or collaborator comments `@claude`. It commits through GitHub's API so commits are **signed** (main requires that). | `.github/workflows/claude.yml` |
+| Sentry project **`budget`** in org `landscapefriend` | sentry.io |
+| Vercel `NEXT_PUBLIC_SENTRY_DSN` (Production and Preview) | Vercel project `budget` |
+| GitHub label **`claude`** | repo labels |
+| Sentry alert **"budget: new production error → Linear (Claude auto-fix)"**, created **disabled** (see step 3) | Sentry → Alerts |
+| Linear workspace label `claude` (shared with the other apps) | Linear |
+
+## What you still need to do
+
+1. **Merge this branch** into `main`. The workflow only runs from `main`.
+
+2. **GitHub settings** (github.com/Pmacdon15/Budget):
+   - Settings → Secrets and variables → Actions → **New repository secret**
+     **`CLAUDE_CODE_OAUTH_TOKEN`**, with the same `sk-ant-oat…` token as
+     pats-pretrips and clock-out-2 (or a new one from `claude setup-token`).
+   - Install the **Claude GitHub App** on this repo
+     (github.com/apps/claude → Configure → add `Budget`).
+   - Settings → Actions → General → Workflow permissions → tick **"Allow
+     GitHub Actions to create and approve pull requests"** → Save.
+
+   That's enough for the Action on its own: label any GitHub issue `claude`.
+
+3. **A Linear team for Budget.** The teams today are `PAT` (syncs to
+   pats-pretrips) and `CLO` (clock-out-2). If Budget errors went to either,
+   Claude would try to fix them in the wrong repo.
+   - Linear → Settings → Teams → **Create team**, e.g. "Budget" (key `BUD`).
+   - Open the Sentry alert above → **Edit** → in _Create a Linear issue_, set
+     Team = **Budget** and keep Label = `claude` → **Save** → **Enable**.
+     (It currently points at PAT as a placeholder, which is why it's disabled.)
+
+4. **Linear ↔ GitHub issue sync.** Linear → Settings → Integrations → GitHub:
+   - Add **Pmacdon15/Budget** to the Linear GitHub App's repositories.
+   - Under **GitHub Issues**, connect `Pmacdon15/Budget` to the **Budget** team
+     with **bidirectional** sync.
+   - In the Budget team's PR automations, set PR open → In Review and PR
+     merge → Done.
+
+5. **Sentry auth token for readable stack traces** (optional but recommended).
+   Reuse the `sntrys_` token from pats-pretrips/clock-out, or make a new one
+   at Sentry → Settings → Developer Settings → Organization Tokens
+   (`vercel-budget`). In Vercel → budget → Settings → Environment Variables,
+   add `SENTRY_AUTH_TOKEN` (Production and Preview, **Sensitive**). Check that
+   "Automatically expose System Environment Variables" is on, then
+   **Redeploy** production.
+
+## Test it
+
+1. **The Action by itself:** open a GitHub issue describing a tiny real change,
+   then add the `claude` label. A **Claude Code** run should start in the
+   Actions tab and open a draft PR from `claude/issue-<n>` starting with
+   `Closes #<n>`.
+2. **The whole pipeline:** signed in on the live site, open DevTools → Console
+   and run `setTimeout(() => { throw new Error('Sentry pipeline test') })`.
+   You should see a Sentry issue, a Linear issue in Budget, a GitHub issue with
+   `claude`, a **Claude Code** run, and a draft PR (or a comment saying there's
+   nothing to fix). Close the PR and issue, and **Resolve** the Sentry issue.
+
+## If something goes wrong
+
+| Symptom | Fix |
+| --- | --- |
+| No run in the Actions tab | The label isn't exactly `claude`, or the workflow isn't on `main` yet. |
+| Fails with "authentication" / "OAuth" | The `CLAUDE_CODE_OAUTH_TOKEN` secret name or value is wrong. |
+| `Workflow initiated by non-human actor: …` | Add that bot name to `allowed_bots:` in `claude.yml` (`linear-code,linear` are allowed already). |
+| PR can't merge: "Commits must have verified signatures" | `use_commit_signing: true` is set. For an older PR, use **Squash and merge**. |
+| Claude pushes the branch but no PR appears | The "Allow GitHub Actions to create … pull requests" setting isn't saved, or the Claude app isn't installed. |
+| Vercel build `CssSyntaxError … SENTRY_TUNNEL` | `turbopackFileSystemCacheForBuild: false` is set. One-off: redeploy without the build cache. |
+| Nothing in Sentry | DSN variable set for Production, and production redeployed after it. |
+
+To pause the pipeline, **Disable** the Sentry alert. Errors still collect in
+Sentry.
