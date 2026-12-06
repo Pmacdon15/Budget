@@ -12,10 +12,10 @@ PR** with signed commits → **you** review and merge. Nothing merges by itself.
 | What | Where |
 | --- | --- |
 | Sentry SDK: errors only, no personal data (`sendDefaultPii: false`, no tracing or replays), off without a DSN | `src/instrumentation.ts`, `src/instrumentation-client.ts`, `src/lib/sentry.ts`, `src/app/global-error.tsx` |
-| Source-map upload during the Vercel build (only when `SENTRY_AUTH_TOKEN` is set) | `next.config.ts` (`org: landscapefriend`, `project: budget`) |
+| Source-map upload during the Vercel build (only when `SENTRY_AUTH_TOKEN` is set) | `next.config.ts` (`org: pat-mac`, `project: budget`) |
 | Browser events go through the same-origin `/monitoring` tunnel, so the CSP (`connect-src 'self'`) and ad blockers don't block them. The proxy leaves it public so signed-out pages can report too. | `src/lib/sentry.ts`, `src/proxy.ts` |
 | The GitHub Action. It starts when an issue gets the `claude` label, or when an owner or collaborator comments `@claude`. It commits through GitHub's API so commits are **signed** (main requires that). | `.github/workflows/claude.yml` |
-| Sentry project **`budget`** in org `landscapefriend` | sentry.io |
+| Sentry project **`budget`** in org `pat-mac` | sentry.io |
 | Vercel `NEXT_PUBLIC_SENTRY_DSN` (Production and Preview) | Vercel project `budget` |
 | GitHub label **`claude`** | repo labels |
 | Sentry alert **"budget: new production error → Linear (Claude auto-fix)"**, created **disabled** (see step 3) | Sentry → Alerts |

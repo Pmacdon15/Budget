@@ -28,7 +28,7 @@ const nextConfig: NextConfig = {
 };
 
 export default withSentryConfig(nextConfig, {
-  org: "landscapefriend",
+  org: "pat-mac",
   project: "budget",
   // Source maps upload only when SENTRY_AUTH_TOKEN is set (on Vercel), so
   // stack traces in Sentry, and the issues Claude fixes, show real code.
