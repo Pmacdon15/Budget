@@ -65,11 +65,17 @@ PR** with signed commits → **you** review and merge. Nothing merges by itself.
    then add the `claude` label. A **Claude Code** run should start in the
    Actions tab and open a draft PR from `claude/issue-<n>` starting with
    `Closes #<n>`.
-2. **The whole pipeline:** signed in on the live site, open DevTools → Console
-   and run `setTimeout(() => { throw new Error('Sentry pipeline test') })`.
-   You should see a Sentry issue, a Linear issue in Budget, a GitHub issue with
-   `claude`, a **Claude Code** run, and a draft PR (or a comment saying there's
-   nothing to fix). Close the PR and issue, and **Resolve** the Sentry issue.
+2. **The whole pipeline, from the test page:** first add
+   **`PIPELINE_TEST_EMAILS`** in Vercel → budget → Settings → Environment
+   Variables (Production; your sign-in email, comma separate several) and
+   redeploy. Only verified emails on that list can send a test, so strangers
+   can't start Claude runs. Then, signed in, go to **`/pipeline-test`** on the
+   live site and click **Send test error**. Each click sends a _new_ Sentry
+   issue with its own ID, so the alert fires again every time.
+   - You should then see a Sentry issue `Pipeline test <id>`, a Linear issue
+     in Budget, a GitHub issue with `claude`, a **Claude Code** run, and a
+     draft PR that adds `- <id>` to `docs/pipeline-test-log.md`.
+   - Close (or merge) that PR, and **Resolve** the Sentry issue.
 
 ## If something goes wrong
 
@@ -82,6 +88,7 @@ PR** with signed commits → **you** review and merge. Nothing merges by itself.
 | Claude pushes the branch but no PR appears | The "Allow GitHub Actions to create … pull requests" setting isn't saved, or the Claude app isn't installed. |
 | Vercel build `CssSyntaxError … SENTRY_TUNNEL` | `turbopackFileSystemCacheForBuild: false` is set. One-off: redeploy without the build cache. |
 | Nothing in Sentry | DSN variable set for Production, and production redeployed after it. |
+| Test page says your email isn't in `PIPELINE_TEST_EMAILS` | Add your verified sign-in email to that Vercel variable and redeploy. |
 
 To pause the pipeline, **Disable** the Sentry alert. Errors still collect in
 Sentry.
