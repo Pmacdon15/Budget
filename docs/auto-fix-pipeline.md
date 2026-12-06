@@ -73,10 +73,11 @@ PR** with signed commits → **you** review and merge. Nothing merges by itself.
    `Closes #<n>`.
 2. **The whole pipeline, from the test page:** first add
    **`PIPELINE_TEST_EMAILS`** in Vercel → budget → Settings → Environment
-   Variables (Production; your sign-in email, comma separate several) and
+   Variables (Production **and** Preview, so the test page also works on PR
+   preview deployments; your sign-in email, comma separate several) and
    redeploy. Only verified emails on that list can send a test, so strangers
    can't start Claude runs. Then, signed in, go to **`/pipeline-test`** on the
-   live site and click **Send test error**. Each click sends a _new_ Sentry
+   live site (or a preview deployment) and click **Send test error**. Each click sends a _new_ Sentry
    issue with its own ID, so the alert fires again every time.
    - You should then see a Sentry issue `Pipeline test <id>`, a Linear issue
      in PAT, a GitHub issue with `claude`, a **Claude Code** run, and a
