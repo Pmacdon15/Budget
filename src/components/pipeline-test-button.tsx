@@ -28,7 +28,7 @@ export function PipelineTestButton() {
       {outcome?.success && (
         <output className="block text-sm">
           Sent test error <strong>{outcome.data.id}</strong>. Watch Sentry, then
-          Linear, then GitHub issues and Actions for it.
+          GitHub issues and Actions for it.
         </output>
       )}
       {outcome && !outcome.success && (
