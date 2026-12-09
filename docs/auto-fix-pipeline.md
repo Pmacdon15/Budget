@@ -1,11 +1,12 @@
-# Auto-fix pipeline: Sentry → Linear → GitHub → Claude
+# Auto-fix pipeline: Sentry → GitHub → Claude
 
 Same setup as pats-pretrips and clock-out-2.
 
 **What it does:** an error happens on the live site → **Sentry** catches it →
-Sentry creates a **Linear** issue with the `claude` label → Linear copies it to
-a **GitHub issue** → the **Claude Code** Action fixes it and opens a **draft
-PR** with signed commits → **you** review and merge. Nothing merges by itself.
+every 10 minutes the **Sentry poll** Action (`sentry-poll.yml`) opens a
+**GitHub issue** for each new production error (labels `claude` and `bug`,
+assigned to you, Sentry details in the body) and starts the **Claude Code**
+Action → Claude fixes it and opens a **draft PR** with signed commits → **you** review and merge. Nothing merges by itself.
 
 ## Already done
 
@@ -18,8 +19,7 @@ PR** with signed commits → **you** review and merge. Nothing merges by itself.
 | Sentry project **`budget`** in org `pat-mac` | sentry.io |
 | Vercel `NEXT_PUBLIC_SENTRY_DSN` (Production and Preview) | Vercel project `budget` |
 | GitHub label **`claude`** | repo labels |
-| Sentry alert **"budget: new production error → Linear (Claude auto-fix)"**, pointing at the PAT team, enabled | Sentry → Alerts |
-| Linear workspace label `claude` (shared with the other apps) | Linear |
+| The **Sentry poll** Action. Every 10 minutes it opens an issue for each new unresolved production error in the `budget` Sentry project (first seen in the last 24 hours, at most 5 a run), skips errors that already have one, and starts Claude on it. Linear isn't used, and the Sentry → Linear alert is turned off. | `.github/workflows/sentry-poll.yml`, `scripts/sentry-poll.ts` |
 
 ## What you still need to do
 
@@ -36,18 +36,7 @@ PR** with signed commits → **you** review and merge. Nothing merges by itself.
 
    That's enough for the Action on its own: label any GitHub issue `claude`.
 
-3. **Linear team.** Budget shares the **Patrick MacDonald (PAT)** team with
-   pats-pretrips. The Sentry alert creates its issues there with the `claude`
-   label, and it is enabled.
-
-4. **Linear ↔ GitHub issue sync.** Linear → Settings → Integrations → GitHub:
-   - Add **Pmacdon15/Budget** to the Linear GitHub App's repositories.
-   - Under **GitHub Issues**, connect `Pmacdon15/Budget` to the **PAT** team
-     with **bidirectional** sync.
-   - In the PAT team's PR automations, set PR open → In Review and PR
-     merge → Done.
-
-5. **Sentry auth token for readable stack traces** (optional but recommended).
+3. **Sentry auth token for readable stack traces** (optional but recommended).
    Reuse the `sntrys_` token from pats-pretrips/clock-out, or make a new one
    at Sentry → Settings → Developer Settings → Organization Tokens
    (`vercel-budget`). In Vercel → budget → Settings → Environment Variables,
@@ -55,7 +44,7 @@ PR** with signed commits → **you** review and merge. Nothing merges by itself.
    "Automatically expose System Environment Variables" is on, then
    **Redeploy** production.
 
-6. **Link the repo in Sentry** (so stack traces link to GitHub and Seer can
+4. **Link the repo in Sentry** (so stack traces link to GitHub and Seer can
    read the code). Sentry → Settings → Integrations → **GitHub** → Configure:
    - On GitHub, make sure the Sentry app can see **Budget** (Configure →
      Repository access → add `Budget`).
@@ -65,9 +54,9 @@ PR** with signed commits → **you** review and merge. Nothing merges by itself.
      `Pmacdon15/Budget`, Branch `main`, Stack trace root and Source code
      root both empty (the app is at the repo root).
 
-7. **Let Claude read the Sentry error** (recommended). Linear copies Sentry's
-   issues to GitHub with a title and no body, so without this Claude only
-   sees the error's title. With it, the workflow step "Fetch the Sentry error
+5. **Let the poller and Claude read Sentry** (required, already set). The
+   Sentry poll Action reads new errors with this token. In each Claude run the
+   workflow step "Fetch the Sentry error
    for this issue" (`scripts/sentry-issue-context.ts`) finds the Sentry issue,
    from a link or short ID like `BUDGET-1A` in the issue, otherwise by matching
    the title against the `budget` project's last 90 days, and gives Claude its
@@ -82,12 +71,11 @@ PR** with signed commits → **you** review and merge. Nothing merges by itself.
      found the error, or why not (401/403: wrong token or scopes). The run
      carries on either way.
 
-8. **Let the pipeline update Sentry** (recommended). After each run a
+6. **Let the pipeline update Sentry** (recommended). After each run a
    separate job (Claude never gets this token) updates the Sentry issue: a note
    linking Claude's PR; **resolved** with a note when Claude closed the issue
    as not a code bug; a note linking the issue when Claude found no safe fix;
-   **resolved** when you merge Claude's PR (`sentry-resolve.yml`). Linear needs
-   no token: its GitHub sync carries comments, closing and PRs.
+   **resolved** when you merge Claude's PR (`sentry-resolve.yml`).
    - Sentry (pat-mac.sentry.io) → avatar → **User Settings** → **Personal
      Tokens** → **Create New Token** `github-claude-write`, with **Issue &
      Event: Read & Write**, **Project: Read**, **Organization: Read**.
@@ -109,9 +97,10 @@ PR** with signed commits → **you** review and merge. Nothing merges by itself.
    redeploy. Only verified emails on that list can send a test, so strangers
    can't start Claude runs. Then, signed in, go to **`/pipeline-test`** on the
    live site (or a preview deployment) and click **Send test error**. Each click sends a _new_ Sentry
-   issue with its own ID, so the alert fires again every time.
-   - You should then see a Sentry issue `Pipeline test <id>`, a Linear issue
-     in PAT, a GitHub issue with `claude`, a **Claude Code** run, and a
+   issue with its own ID, so the poller opens a new issue every time.
+   - You should then see a Sentry issue `Pipeline test <id>`, within 10 minutes (or run
+     Actions → **Sentry poll** → **Run workflow**) a GitHub issue with
+     `claude` and `bug`, assigned to you, a **Claude Code** run, and a
      draft PR that adds `- <id>` to `docs/pipeline-test-log.md`.
    - Close (or merge) that PR, and **Resolve** the Sentry issue.
 
@@ -121,13 +110,15 @@ PR** with signed commits → **you** review and merge. Nothing merges by itself.
 | --- | --- |
 | No run in the Actions tab | The label isn't exactly `claude`, or the workflow isn't on `main` yet. |
 | Fails with "authentication" / "OAuth" | The `CLAUDE_CODE_OAUTH_TOKEN` secret name or value is wrong. |
-| `Workflow initiated by non-human actor: …` | Add that bot name to `allowed_bots:` in `claude.yml` (`linear-code,linear` are allowed already). |
+| `Workflow initiated by non-human actor: …` | Add that bot name to `allowed_bots:` in `claude.yml` (`github-actions` is allowed already). |
 | PR can't merge: "Commits must have verified signatures" | `use_commit_signing: true` is set. For an older PR, use **Squash and merge**. |
 | Claude pushes the branch but no PR appears | The "Allow GitHub Actions to create … pull requests" setting isn't saved, or the Claude app isn't installed. |
 | Vercel build `CssSyntaxError … SENTRY_TUNNEL` | `turbopackFileSystemCacheForBuild: false` is set. One-off: redeploy without the build cache. |
+| Sentry issue but no GitHub issue | Open the latest **Sentry poll** run in Actions: it says what it found or why not (no `SENTRY_READ_TOKEN`, 401/403 = token scopes). Only `production` errors count. |
 | Nothing in Sentry | DSN variable set for Production, and production redeployed after it. |
 | A pipeline test's Claude run ends in seconds with no PR | The issue title must keep `Pipeline test <8 hex>:`. `claude.yml` reads the ID from it and tells Claude the fix; Claude won't follow the issue's own "add this line" text. |
 | Test page says your email isn't in `PIPELINE_TEST_EMAILS` | Add your verified sign-in email to that Vercel variable and redeploy. |
 
-To pause the pipeline, **Disable** the Sentry alert. Errors still collect in
+To pause the pipeline, disable the workflow: Actions → **Sentry poll** →
+**⋯** → **Disable workflow**. Errors still collect in
 Sentry.
