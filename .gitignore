@@ -42,3 +42,6 @@ next-env.d.ts
 
 # allow the example env file
 !.env.example
+
+# Sentry error fetched for Claude in .github/workflows/claude.yml
+.sentry-context.md
