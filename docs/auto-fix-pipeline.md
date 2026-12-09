@@ -65,6 +65,23 @@ PR** with signed commits → **you** review and merge. Nothing merges by itself.
      `Pmacdon15/Budget`, Branch `main`, Stack trace root and Source code
      root both empty (the app is at the repo root).
 
+7. **Let Claude read the Sentry error** (recommended). Linear copies Sentry's
+   issues to GitHub with a title and no body, so without this Claude only
+   sees the error's title. With it, the workflow step "Fetch the Sentry error
+   for this issue" (`scripts/sentry-issue-context.ts`) finds the Sentry issue,
+   from a link or short ID like `BUDGET-1A` in the issue, otherwise by matching
+   the title against the `budget` project's last 90 days, and gives Claude its
+   stack trace, breadcrumbs and tags.
+   - Sentry (pat-mac.sentry.io) → avatar → **User Settings** → **Personal
+     Tokens** → **Create New Token**, with **Read** on **Issue & Event**,
+     **Project** and **Organization** only. (A `sntrys_` organization token
+     can't read issues.) The same token works for all your repos.
+   - GitHub → Settings → Secrets and variables → Actions → new secret
+     **`SENTRY_READ_TOKEN`** with that token.
+   - In a Claude Code run, that step prints `# Sentry BUDGET-…` when it
+     found the error, or why not (401/403: wrong token or scopes). The run
+     carries on either way.
+
 ## Test it
 
 1. **The Action by itself:** open a GitHub issue describing a tiny real change,
