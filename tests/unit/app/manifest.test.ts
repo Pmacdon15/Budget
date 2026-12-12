@@ -41,6 +41,19 @@ describe("web app manifest", () => {
     );
   });
 
+  it("ships /favicon.ico as a static multi-size .ico, not a route", () => {
+    // The Vercel dashboard and search engines fetch /favicon.ico directly.
+    // A static file in app/ is a plain build asset (and gets a <link> tag);
+    // a route handler at app/favicon.ico/route.ts is neither.
+    const file = readFileSync(path.join(APP_DIR, "favicon.ico"));
+    expect(file.readUInt16LE(0)).toBe(0);
+    expect(file.readUInt16LE(2)).toBe(1);
+    const sizes = Array.from({ length: file.readUInt16LE(4) }, (_, i) =>
+      file.readUInt8(6 + 16 * i),
+    );
+    expect(sizes).toEqual(expect.arrayContaining([16, 32, 48]));
+  });
+
   it("matches the favicon: icon.svg has no dark-mode variant", () => {
     const svg = readFileSync(path.join(APP_DIR, "icon.svg"), "utf8");
     expect(svg).not.toContain("prefers-color-scheme");
