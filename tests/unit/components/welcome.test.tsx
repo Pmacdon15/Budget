@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import WelcomePage, { metadata } from "@/app/welcome/page";
 import { formatMoney } from "@/lib/money";
@@ -23,6 +23,17 @@ describe("public homepage", () => {
       .map((link) => link.getAttribute("href"));
     expect(hrefs).toContain("/sign-up");
     expect(hrefs).toContain("/sign-in");
+  });
+
+  it("links the privacy policy and the AI connector guide in the footer", () => {
+    render(<WelcomePage />);
+    const footer = screen.getByRole("contentinfo");
+    expect(
+      within(footer).getByRole("link", { name: "Privacy Policy" }),
+    ).toHaveAttribute("href", "/privacy");
+    expect(
+      within(footer).getByRole("link", { name: "AI connector" }),
+    ).toHaveAttribute("href", "/mcp");
   });
 
   it("labels the example month as a sample and shows what was left", () => {

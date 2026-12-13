@@ -51,6 +51,8 @@ describe("proxy (Clerk middleware)", () => {
     // Only the MCP endpoint itself checks its own token.
     "/api/mcp-other",
     "/api/csp-report/other",
+    // Only the connector guide itself is public, not paths below it.
+    "/mcp/tools",
   ])("requires sign-in for %s", async (path) => {
     const { protect } = await visit(path);
     expect(protect).toHaveBeenCalledOnce();
@@ -62,6 +64,9 @@ describe("proxy (Clerk middleware)", () => {
     "/sign-up",
     "/sign-up/verify",
     "/welcome",
+    // The privacy policy and the AI connector guide.
+    "/privacy",
+    "/mcp",
     // Vercel Cron; the route checks CRON_SECRET itself.
     "/api/cron/receipt-photos",
     // The MCP server checks its own OAuth token or API key and answers 401.
