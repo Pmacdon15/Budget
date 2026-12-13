@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, ChevronDown, Split } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { ConfirmAction } from "@/components/forms/confirm-action";
 import { Button } from "@/components/ui/button";
@@ -34,19 +35,31 @@ export function PendingIncomeActions({
   suggestedBillId?: string | null;
 }) {
   const approve = useApprovePendingIncome();
+  // Hides the row the moment it's approved (its card has
+  // `has-data-removing:hidden`), so the list doesn't shift a second later.
+  const [removing, setRemoving] = useState(false);
+  const restore = (error: Error) => {
+    setRemoving(false);
+    toast.error(error.message);
+  };
   const reject = useRejectPendingIncome();
-  const markSplit = (bill: SplitBillOption) =>
+  const markSplit = (bill: SplitBillOption) => {
+    setRemoving(true);
     approve.mutate(
       { id: item.id, splitBillId: bill.id },
       {
         onSuccess: () => toast.success(`Marked as ${bill.name} split`),
-        onError: (error) => toast.error(error.message),
+        onError: restore,
       },
     );
+  };
   const suggested = splitBills.find((b) => b.id === suggestedBillId);
 
   return (
-    <div className="flex flex-wrap items-center gap-1">
+    <div
+      className="flex flex-wrap items-center gap-1"
+      data-removing={removing || undefined}
+    >
       <ConfirmAction
         trigger={
           <Button size="sm" variant="ghost">
@@ -103,12 +116,13 @@ export function PendingIncomeActions({
         size="sm"
         variant={suggested ? "outline" : "default"}
         disabled={approve.isPending}
-        onClick={() =>
+        onClick={() => {
+          setRemoving(true);
           approve.mutate(item.id, {
             onSuccess: () => toast.success("Added to take-home"),
-            onError: (error) => toast.error(error.message),
-          })
-        }
+            onError: restore,
+          });
+        }}
       >
         <Check /> Add income
       </Button>
