@@ -205,14 +205,16 @@ describe("server instructions", () => {
     expect(SERVER_OPTIONS.serverInfo.name).toBe("budget");
   });
 
-  it("advertise the root patmac.ca icon", () => {
-    expect(SERVER_OPTIONS.serverInfo.icons).toEqual([
-      {
-        src: "https://www.patmac.ca/favicon.ico",
-        mimeType: "image/x-icon",
-        sizes: ["128x128"],
-      },
+  it("advertise Budget's own icons and website", () => {
+    const { icons, websiteUrl } = SERVER_OPTIONS.serverInfo;
+    expect(websiteUrl).toMatch(/^https:\/\//);
+    expect(icons.map((icon) => icon.src)).toEqual([
+      `${websiteUrl}/icon.svg`,
+      `${websiteUrl}/favicon.ico`,
     ]);
+    expect(icons.every((icon) => !icon.src.includes("www.patmac.ca"))).toBe(
+      true,
+    );
   });
 
   it.each([

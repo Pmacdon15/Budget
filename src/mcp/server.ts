@@ -34,6 +34,7 @@ import {
   editIncomeInputSchema,
   listIncomeInputSchema,
 } from "@/lib/pending-income";
+import { siteOrigin } from "@/lib/site";
 import {
   listAccounts,
   proposeAccount,
@@ -41,7 +42,6 @@ import {
   recordTransfer,
   updateAccountBalance,
 } from "@/mcp/account-tools";
-import { PATMAC_ICONS } from "@/mcp/brand-icon";
 import {
   addIncome,
   deleteIncome,
@@ -78,10 +78,28 @@ import {
  * tests/unit/mcp/server.test.ts.
  */
 
+const SITE_ORIGIN = siteOrigin();
+
+/*
+ * Budget's own icons, so clients that read server icons show the Budget mark
+ * rather than falling back to the root patmac.ca favicon.
+ */
 export const SERVER_INFO = {
   name: "budget",
   version: "1.0.0",
-  icons: PATMAC_ICONS,
+  websiteUrl: SITE_ORIGIN,
+  icons: [
+    {
+      src: `${SITE_ORIGIN}/icon.svg`,
+      mimeType: "image/svg+xml",
+      sizes: ["any"],
+    },
+    {
+      src: `${SITE_ORIGIN}/favicon.ico`,
+      mimeType: "image/x-icon",
+      sizes: ["48x48"],
+    },
+  ],
 };
 
 export const SERVER_OPTIONS = {
