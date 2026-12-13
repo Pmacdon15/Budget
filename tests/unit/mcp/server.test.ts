@@ -205,6 +205,18 @@ describe("server instructions", () => {
     expect(SERVER_OPTIONS.serverInfo.name).toBe("budget");
   });
 
+  it("advertise Budget's own icons and website", () => {
+    const { icons, websiteUrl } = SERVER_OPTIONS.serverInfo;
+    expect(websiteUrl).toMatch(/^https:\/\//);
+    expect(icons.map((icon) => icon.src)).toEqual([
+      `${websiteUrl}/icon.svg`,
+      `${websiteUrl}/favicon.ico`,
+    ]);
+    expect(icons.every((icon) => !icon.src.includes("www.patmac.ca"))).toBe(
+      true,
+    );
+  });
+
   it.each([
     ["confirm the category", /Wait for them to confirm/],
     ["send items to review", /Pending Review/],

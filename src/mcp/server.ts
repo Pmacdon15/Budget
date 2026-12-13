@@ -34,6 +34,7 @@ import {
   editIncomeInputSchema,
   listIncomeInputSchema,
 } from "@/lib/pending-income";
+import { siteOrigin } from "@/lib/site";
 import {
   listAccounts,
   proposeAccount,
@@ -71,13 +72,35 @@ import {
 } from "@/mcp/tools";
 
 /*
- * The Budget MCP server: its name, instructions and tools. Standard MCP only,
- * with nothing specific to one AI app, so any MCP client (Claude, Muse,
+ * The Budget MCP server: its name, icon, instructions and tools. Standard MCP
+ * only, with nothing specific to one AI app, so any MCP client (Claude, Muse,
  * Gemini, ...) can use it. Tool names and annotations are checked by
  * tests/unit/mcp/server.test.ts.
  */
 
-export const SERVER_INFO = { name: "budget", version: "1.0.0" };
+const SITE_ORIGIN = siteOrigin();
+
+/*
+ * Budget's own icons, so clients that read server icons show the Budget mark
+ * rather than falling back to the root patmac.ca favicon.
+ */
+export const SERVER_INFO = {
+  name: "budget",
+  version: "1.0.0",
+  websiteUrl: SITE_ORIGIN,
+  icons: [
+    {
+      src: `${SITE_ORIGIN}/icon.svg`,
+      mimeType: "image/svg+xml",
+      sizes: ["any"],
+    },
+    {
+      src: `${SITE_ORIGIN}/favicon.ico`,
+      mimeType: "image/x-icon",
+      sizes: ["48x48"],
+    },
+  ],
+};
 
 export const SERVER_OPTIONS = {
   serverInfo: SERVER_INFO,
