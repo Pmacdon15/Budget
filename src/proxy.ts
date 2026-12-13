@@ -5,6 +5,9 @@ const isPublicRoute = createRouteMatcher([
   "/sign-in(.*)",
   "/sign-up(.*)",
   "/welcome",
+  // The privacy policy and the AI connector guide, which directories link to.
+  "/privacy",
+  "/mcp",
   // Vercel Cron jobs. Each route checks CRON_SECRET itself.
   "/api/cron/(.*)",
   // The MCP server checks its own OAuth token or API key, and answers 401

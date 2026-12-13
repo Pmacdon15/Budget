@@ -40,6 +40,18 @@ describe("robots.txt", () => {
     expect(rules.disallow).not.toContain("/");
     expect(r.sitemap).toBe("https://budget.test/sitemap.xml");
   });
+
+  it("leaves the privacy policy and the AI connector guide crawlable", () => {
+    const r = robots();
+    const rules = Array.isArray(r.rules) ? r.rules[0] : r.rules;
+    const disallow = [rules.disallow ?? []].flat();
+    for (const path of ["/privacy", "/mcp"]) {
+      expect(
+        disallow.filter((prefix) => path.startsWith(prefix)),
+        path,
+      ).toEqual([]);
+    }
+  });
 });
 
 describe("sitemap.xml", () => {
@@ -47,6 +59,8 @@ describe("sitemap.xml", () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://budget.test");
     const urls = sitemap().map((e) => e.url);
     expect(urls).toContain("https://budget.test/");
+    expect(urls).toContain("https://budget.test/mcp");
+    expect(urls).toContain("https://budget.test/privacy");
     for (const url of urls) {
       const { origin, pathname } = new URL(url);
       expect(origin).toBe("https://budget.test");

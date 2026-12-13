@@ -11,12 +11,18 @@ export function SiteFooter() {
             Budget · fixed bills, take-home and spending, by the month
           </span>
         </div>
-        <div className="flex gap-4">
+        <div className="flex flex-wrap gap-x-4 gap-y-2">
           <Link href="/sign-in" className="hover:text-foreground">
             Sign in
           </Link>
           <Link href="/sign-up" className="hover:text-foreground">
             Create an account
+          </Link>
+          <Link href="/mcp" className="hover:text-foreground">
+            AI connector
+          </Link>
+          <Link href="/privacy" className="hover:text-foreground">
+            Privacy Policy
           </Link>
         </div>
       </div>

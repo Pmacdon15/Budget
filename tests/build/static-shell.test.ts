@@ -138,7 +138,13 @@ describe.skipIf(!built && !process.env.REQUIRE_BUILD)(
     });
 
     it("keeps the signed-out pages fully static", () => {
-      for (const route of ["/welcome", "/sign-in", "/sign-up"]) {
+      for (const route of [
+        "/welcome",
+        "/sign-in",
+        "/sign-up",
+        "/privacy",
+        "/mcp",
+      ]) {
         expect(symbolFor(manifest.routes[route]), route).toBe("○");
       }
     });
