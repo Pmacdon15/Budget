@@ -41,6 +41,7 @@ import {
   recordTransfer,
   updateAccountBalance,
 } from "@/mcp/account-tools";
+import { PATMAC_ICONS } from "@/mcp/brand-icon";
 import {
   addIncome,
   deleteIncome,
@@ -71,13 +72,17 @@ import {
 } from "@/mcp/tools";
 
 /*
- * The Budget MCP server: its name, instructions and tools. Standard MCP only,
- * with nothing specific to one AI app, so any MCP client (Claude, Muse,
+ * The Budget MCP server: its name, icon, instructions and tools. Standard MCP
+ * only, with nothing specific to one AI app, so any MCP client (Claude, Muse,
  * Gemini, ...) can use it. Tool names and annotations are checked by
  * tests/unit/mcp/server.test.ts.
  */
 
-export const SERVER_INFO = { name: "budget", version: "1.0.0" };
+export const SERVER_INFO = {
+  name: "budget",
+  version: "1.0.0",
+  icons: PATMAC_ICONS,
+};
 
 export const SERVER_OPTIONS = {
   serverInfo: SERVER_INFO,

@@ -205,6 +205,16 @@ describe("server instructions", () => {
     expect(SERVER_OPTIONS.serverInfo.name).toBe("budget");
   });
 
+  it("advertise the root patmac.ca icon", () => {
+    expect(SERVER_OPTIONS.serverInfo.icons).toEqual([
+      {
+        src: "https://www.patmac.ca/favicon.ico",
+        mimeType: "image/x-icon",
+        sizes: ["128x128"],
+      },
+    ]);
+  });
+
   it.each([
     ["confirm the category", /Wait for them to confirm/],
     ["send items to review", /Pending Review/],
