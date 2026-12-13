@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, RefreshCw } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { ConfirmAction } from "@/components/forms/confirm-action";
 import { RowActions } from "@/components/row-actions";
@@ -32,21 +33,33 @@ export function PendingActions({ item }: { item: PendingExpense }) {
       (item.fixedItemAmountCents != null &&
         item.fixedItemAmountCents !== item.amountCents));
   const isBill = linked || item.isSubscription === true;
+  // Hides the row (its card has `has-data-removing:hidden`) the moment
+  // Approve or Replace is clicked, rather than when the server answers: the
+  // list moves up at the click, not a second later under the next click.
+  const [removing, setRemoving] = useState(false);
+  const restore = (error: Error) => {
+    setRemoving(false);
+    toast.error(error.message);
+  };
 
   return (
-    <div className="flex items-center gap-1">
+    <div
+      className="flex items-center gap-1"
+      data-removing={removing || undefined}
+    >
       {canReplace ? (
         <Button
           size="sm"
           variant="outline"
           disabled={replace.isPending}
           title={`Change ${item.fixedItemName ?? "the bill"} from ${formatMoney(item.fixedItemAmountCents ?? 0)} to ${formatMoney(item.amountCents)} and mark it paid`}
-          onClick={() =>
+          onClick={() => {
+            setRemoving(true);
             replace.mutate(item.id, {
               onSuccess: () => toast.success("Bill updated and marked paid"),
-              onError: (error) => toast.error(error.message),
-            })
-          }
+              onError: restore,
+            });
+          }}
         >
           <RefreshCw /> Replace
         </Button>
@@ -67,7 +80,8 @@ export function PendingActions({ item }: { item: PendingExpense }) {
       <Button
         size="sm"
         disabled={approve.isPending}
-        onClick={() =>
+        onClick={() => {
+          setRemoving(true);
           approve.mutate(item.id, {
             onSuccess: () =>
               toast.success(
@@ -77,9 +91,9 @@ export function PendingActions({ item }: { item: PendingExpense }) {
                     ? "Added as a fixed bill"
                     : "Added to your spending",
               ),
-            onError: (error) => toast.error(error.message),
-          })
-        }
+            onError: restore,
+          });
+        }}
       >
         <Check /> Approve
       </Button>

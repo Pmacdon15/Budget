@@ -92,7 +92,7 @@ function PendingRow({
   askAccount: boolean;
 }) {
   return (
-    <Card size="sm">
+    <Card size="sm" className="has-data-removing:hidden">
       <CardContent className="flex flex-wrap items-center justify-between gap-3">
         <div className="grid min-w-0 gap-1">
           <p className="flex flex-wrap items-center gap-2 font-medium">
@@ -148,7 +148,7 @@ function PendingRow({
             </p>
           ) : null}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="ml-auto flex items-center gap-3">
           <p className="font-semibold tabular-nums">
             {formatMoney(item.amountCents)}
           </p>
@@ -179,7 +179,7 @@ function PendingIncomeRow({
   );
   const suggestedName = splitBills.find((b) => b.id === suggested)?.name;
   return (
-    <Card size="sm">
+    <Card size="sm" className="has-data-removing:hidden">
       <CardContent className="flex flex-wrap items-center justify-between gap-3">
         <div className="grid min-w-0 gap-1">
           <p className="flex flex-wrap items-center gap-2 font-medium">
@@ -222,7 +222,7 @@ function PendingIncomeRow({
             </p>
           ) : null}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="ml-auto flex items-center gap-3">
           <p className="font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
             +{formatMoney(item.amountCents)}
           </p>
@@ -241,7 +241,7 @@ function PendingIncomeRow({
 function PendingAccountRow({ item }: { item: PendingAccount }) {
   const balance = item.balanceCents ?? item.statementBalanceCents;
   return (
-    <Card size="sm">
+    <Card size="sm" className="has-data-removing:hidden">
       <CardContent className="flex flex-wrap items-center justify-between gap-3">
         <div className="grid min-w-0 gap-1">
           <p className="flex flex-wrap items-center gap-2 font-medium">
@@ -266,7 +266,7 @@ function PendingAccountRow({ item }: { item: PendingAccount }) {
             </p>
           ) : null}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="ml-auto flex items-center gap-3">
           {balance != null ? (
             <p className="font-semibold tabular-nums">
               {formatMoney(balance)}
