@@ -19,7 +19,7 @@ Action → Claude fixes it and opens a **draft PR** with signed commits → **yo
 | Sentry project **`budget`** in org `pat-mac` | sentry.io |
 | Vercel `NEXT_PUBLIC_SENTRY_DSN` (Production and Preview) | Vercel project `budget` |
 | GitHub label **`claude`** | repo labels |
-| The **Sentry poll** Action. Every 10 minutes it opens an issue for each new unresolved production error in the `budget` Sentry project (first seen in the last 24 hours, at most 5 a run), skips errors that already have one, and starts Claude on it. Linear isn't used, and the Sentry → Linear alert is turned off. | `.github/workflows/sentry-poll.yml`, `scripts/sentry-poll.ts` |
+| The **Sentry poll** Action. Every 10 minutes it opens an issue for each new unresolved production error in the `budget` Sentry project (first seen in the last 24 hours, at most 5 a run), skips errors that already have one, and starts Claude on it. Then cleans up: resolves any still-unresolved Sentry issue whose GitHub issue is closed (needs `SENTRY_WRITE_TOKEN`; skips regressions seen after the close). Linear isn't used, and the Sentry → Linear alert is turned off. | `.github/workflows/sentry-poll.yml`, `scripts/sentry-poll.ts` |
 
 ## What you still need to do
 
