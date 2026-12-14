@@ -3,7 +3,7 @@
 Same setup as pats-pretrips and clock-out-2.
 
 **What it does:** an error happens on the live site → **Sentry** catches it →
-every 10 minutes the **Sentry poll** Action (`sentry-poll.yml`) opens a
+every hour, and 5 minutes after each Production deploy, the **Sentry poll** Action (`sentry-poll.yml`) opens a
 **GitHub issue** for each new production error (labels `claude` and `bug`,
 assigned to you, Sentry details in the body) and starts the **Claude Code**
 Action → Claude fixes it and opens a **draft PR** with signed commits → **you** review and merge. Nothing merges by itself.
@@ -19,7 +19,7 @@ Action → Claude fixes it and opens a **draft PR** with signed commits → **yo
 | Sentry project **`budget`** in org `pat-mac` | sentry.io |
 | Vercel `NEXT_PUBLIC_SENTRY_DSN` (Production and Preview) | Vercel project `budget` |
 | GitHub label **`claude`** | repo labels |
-| The **Sentry poll** Action. Every 10 minutes it opens an issue for each new unresolved production error in the `budget` Sentry project (first seen in the last 24 hours, at most 5 a run), skips errors that already have one, and starts Claude on it. Then cleans up: resolves any still-unresolved Sentry issue whose GitHub issue is closed (needs `SENTRY_WRITE_TOKEN`; skips regressions seen after the close). Linear isn't used, and the Sentry → Linear alert is turned off. | `.github/workflows/sentry-poll.yml`, `scripts/sentry-poll.ts` |
+| The **Sentry poll** Action. Every hour (backup runs at :22, :37 and :52 retry if GitHub drops one), and 5 minutes after each Production deploy, it opens an issue for each new unresolved production error in the `budget` Sentry project (first seen in the last 24 hours, at most 5 a run), skips errors that already have one, and starts Claude on it. Then cleans up: resolves any still-unresolved Sentry issue whose GitHub issue is closed (needs `SENTRY_WRITE_TOKEN`; skips regressions seen after the close). Linear isn't used, and the Sentry → Linear alert is turned off. | `.github/workflows/sentry-poll.yml`, `scripts/sentry-poll.ts` |
 
 ## What you still need to do
 
@@ -98,7 +98,7 @@ Action → Claude fixes it and opens a **draft PR** with signed commits → **yo
    can't start Claude runs. Then, signed in, go to **`/pipeline-test`** on the
    live site (or a preview deployment) and click **Send test error**. Each click sends a _new_ Sentry
    issue with its own ID, so the poller opens a new issue every time.
-   - You should then see a Sentry issue `Pipeline test <id>`, within 10 minutes (or run
+   - You should then see a Sentry issue `Pipeline test <id>`, within an hour (or run
      Actions → **Sentry poll** → **Run workflow**) a GitHub issue with
      `claude` and `bug`, assigned to you, a **Claude Code** run, and a
      draft PR that adds `- <id>` to `docs/pipeline-test-log.md`.
