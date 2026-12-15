@@ -179,7 +179,8 @@ export default function WelcomePage() {
               <h2 className="text-balance font-semibold text-4xl tracking-tight sm:text-6xl">
                 {SAMPLE_MONTH}, on one page.
               </h2>
-              <p className="max-w-md text-muted-foreground">
+              {/* Darker than text-muted-foreground, which is too faint on bg-muted. */}
+              <p className="max-w-md text-foreground/75">
                 When the month closes, the report reads top to bottom: what came
                 in, what went out, what was left, your savings rate, and how
                 each line compares with last month and your twelve-month

@@ -29,12 +29,13 @@ function Section({
 }) {
   return (
     <section className="grid gap-1">
-      <h3 className="flex items-baseline justify-between border-b pb-1.5 font-medium text-muted-foreground text-xs uppercase tracking-wide">
+      {/* h2: the card sits right under the page's h1, so h3 skipped a level. */}
+      <h2 className="flex items-baseline justify-between border-b pb-1.5 font-medium text-muted-foreground text-xs uppercase tracking-wide">
         <span>{title}</span>
         <span className="font-mono tabular-nums normal-case tracking-normal">
           {total}
         </span>
-      </h3>
+      </h2>
       <ul className="divide-y divide-dashed font-mono text-[13px] tabular-nums">
         {children}
       </ul>

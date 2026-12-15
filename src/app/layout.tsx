@@ -1,4 +1,3 @@
-import { ClerkProvider } from "@clerk/nextjs";
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Providers } from "@/components/providers";
@@ -61,9 +60,8 @@ export default function RootLayout({
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
-        <ClerkProvider signInUrl="/sign-in" signUpUrl="/sign-up">
-          <Providers>{children}</Providers>
-        </ClerkProvider>
+        {/* Clerk wraps only the pages that need it (components/auth-provider). */}
+        <Providers>{children}</Providers>
       </body>
     </html>
   );

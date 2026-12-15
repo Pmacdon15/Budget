@@ -7,9 +7,11 @@ import RootLayout, { metadata, viewport } from "@/app/layout";
 import SignInPage, {
   metadata as signInMeta,
 } from "@/app/sign-in/[[...sign-in]]/page";
+import SignInLayout from "@/app/sign-in/layout";
 import SignUpPage, {
   metadata as signUpMeta,
 } from "@/app/sign-up/[[...sign-up]]/page";
+import SignUpLayout from "@/app/sign-up/layout";
 
 vi.mock("@clerk/nextjs", () => ({
   ClerkProvider: ({
@@ -42,7 +44,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 describe("RootLayout", () => {
-  it("wraps the app in Clerk and the app providers", () => {
+  it("wraps pages in the app providers, but not Clerk", () => {
     const html = renderToStaticMarkup(
       <RootLayout>
         <p>Page</p>
@@ -50,8 +52,8 @@ describe("RootLayout", () => {
     );
     expect(html).toMatch(/^<html lang="en-CA">/);
     expect(html).toContain('class="font-sans-var font-mono-var antialiased"');
-    expect(html).toContain('data-sign-in="/sign-in"');
-    expect(html).toContain('data-sign-up="/sign-up"');
+    // Public pages don't load Clerk; the app and auth layouts add it.
+    expect(html).not.toContain("data-clerk-provider");
     expect(html).toContain("<p>Page</p>");
   });
 
@@ -81,9 +83,39 @@ describe("AppLayout", () => {
     expect(screen.getByRole("button", { name: "Account" })).toBeVisible();
     expect(screen.getByRole("main")).toHaveTextContent("Dashboard");
   });
+
+  it("wraps the signed-in app in Clerk", () => {
+    const html = renderToStaticMarkup(
+      <AppLayout>
+        <p>Dashboard</p>
+      </AppLayout>,
+    );
+    expect(html).toContain('data-sign-in="/sign-in"');
+    expect(html).toContain('data-sign-up="/sign-up"');
+  });
 });
 
 describe("auth pages", () => {
+  it("wraps sign-in and sign-up in Clerk", () => {
+    for (const Layout of [SignInLayout, SignUpLayout]) {
+      const html = renderToStaticMarkup(
+        <Layout>
+          <p>Form</p>
+        </Layout>,
+      );
+      expect(html).toContain('data-sign-in="/sign-in"');
+      expect(html).toContain("<p>Form</p>");
+    }
+  });
+
+  it("gives each auth page its own description, and keeps sign-in out of search", () => {
+    expect(signInMeta.description).not.toBe(signUpMeta.description);
+    expect(String(signInMeta.description).length).toBeGreaterThanOrEqual(70);
+    expect(String(signUpMeta.description).length).toBeGreaterThanOrEqual(70);
+    expect(signInMeta.robots).toEqual({ index: false, follow: true });
+    expect(signUpMeta.robots).toBeUndefined();
+  });
+
   it("renders Clerk's sign-in form", () => {
     render(<SignInPage />);
     expect(
