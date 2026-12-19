@@ -94,7 +94,9 @@ describe("delete_expense", () => {
 
     expect(deleteExpenseWithUndoFor).not.toHaveBeenCalled();
     expect(deletePendingExpense).toHaveBeenCalledWith("user_a", ID);
-    expect(deleteReceiptImage).toHaveBeenCalledWith("receipts/user_a/photo.jpg");
+    expect(deleteReceiptImage).toHaveBeenCalledWith(
+      "receipts/user_a/photo.jpg",
+    );
     expect(deleteReceiptImage).toHaveBeenCalledWith(
       "receipts/user_a/receipt.pdf",
     );
