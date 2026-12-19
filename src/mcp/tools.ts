@@ -27,12 +27,14 @@ import {
   selectLastCharges,
 } from "@/db/fixed-items";
 import {
+  deletePendingExpense,
   insertPendingExpense,
   markPendingPaid,
   selectDuplicateMatch,
   selectPendingExpense,
   selectPendingExpenses,
   setPendingBill,
+  updatePendingExpense,
 } from "@/db/pending-expenses";
 import { selectReceiptSourceMatch } from "@/db/receipt-files";
 import { type Account, accountTypeLabel } from "@/lib/accounts";
@@ -74,6 +76,7 @@ import {
 import type { FixedItem } from "@/lib/types";
 import {
   attachReceiptFor,
+  discardReceiptFiles,
   EMAIL_LABEL,
   friendly,
   labelEmailNote,
@@ -400,9 +403,13 @@ export async function editExpense(
 ): Promise<ToolResult> {
   const input = editExpenseInputSchema.parse(args);
   const existing = await selectExpenseById(caller.userId, input.id);
-  if (!existing) {
+  const pending = existing
+    ? null
+    : await selectPendingExpense(caller.userId, input.id);
+  if (!existing && !pending) {
     return {
-      summary: "No expense with that id. Call list_expenses to find it.",
+      summary:
+        "No expense or pending item with that id. Call list_expenses to find it.",
       data: { id: input.id },
       isError: true,
     };
@@ -416,23 +423,67 @@ export async function editExpense(
     account = accounts.find((a) => a.id === input.account_id) ?? null;
     if (!account) return needsAccount(accounts, true, "edit_expense");
   }
-  const spentOn = input.date ?? existing.spentOn;
+  if (existing) {
+    const spentOn = input.date ?? existing.spentOn;
+    const values = {
+      month: monthOfDate(spentOn),
+      spentOn,
+      description: input.description ?? existing.description,
+      category: input.category ?? existing.category,
+      amountCents:
+        input.amount === undefined
+          ? existing.amountCents
+          : toCents(input.amount),
+      // Left out, it keeps the account it has.
+      accountId: account ? account.id : undefined,
+    };
+    await updateExpenseRow(caller.userId, input.id, values);
+    return {
+      summary: `Updated: ${values.description}, $${(values.amountCents / 100).toFixed(2)} on ${values.spentOn} (${values.category})${account ? (isCash(account.id) ? ", paid in cash" : `, paid from ${account.name}`) : ""}.`,
+      data: {
+        id: input.id,
+        date: values.spentOn,
+        description: values.description,
+        category: values.category,
+        amount: dollars(values.amountCents),
+        ...(account ? { account_id: account.id, account: account.name } : {}),
+      },
+    };
+  }
+  if (!pending) {
+    return {
+      summary:
+        "No expense or pending item with that id. Call list_expenses to find it.",
+      data: { id: input.id },
+      isError: true,
+    };
+  }
+  const item = pending;
   const values = {
-    month: monthOfDate(spentOn),
-    spentOn,
-    description: input.description ?? existing.description,
-    category: input.category ?? existing.category,
+    spentOn: input.date ?? item.spentOn,
+    merchant: input.merchant ?? item.merchant,
+    description: input.description ?? item.description,
+    category: input.category ?? item.category,
     amountCents:
-      input.amount === undefined ? existing.amountCents : toCents(input.amount),
-    // Left out, it keeps the account it has.
+      input.amount === undefined ? item.amountCents : toCents(input.amount),
     accountId: account ? account.id : undefined,
   };
-  await updateExpenseRow(caller.userId, input.id, values);
+  const updated = await updatePendingExpense(caller.userId, input.id, values);
+  if (!updated) {
+    return {
+      summary:
+        "No expense or pending item with that id. Call list_expenses to find it.",
+      data: { id: input.id },
+      isError: true,
+    };
+  }
   return {
-    summary: `Updated: ${values.description}, $${(values.amountCents / 100).toFixed(2)} on ${values.spentOn} (${values.category})${account ? (isCash(account.id) ? ", paid in cash" : `, paid from ${account.name}`) : ""}.`,
+    summary: `Updated the item waiting for review: ${values.description}, $${(values.amountCents / 100).toFixed(2)} on ${values.spentOn} (${values.category})${account ? (isCash(account.id) ? ", paid in cash" : `, paid from ${account.name}`) : ""}. The user still approves it in Budget at ${REVIEW_URL}.`,
     data: {
       id: input.id,
+      kind: "pending",
       date: values.spentOn,
+      merchant: values.merchant,
       description: values.description,
       category: values.category,
       amount: dollars(values.amountCents),
@@ -447,22 +498,40 @@ export async function deleteExpense(
 ): Promise<ToolResult> {
   const input = deleteExpenseInputSchema.parse(args);
   const existing = await selectExpenseById(caller.userId, input.id);
-  // The web UI's undoable delete: the expense and its receipt are kept in
-  // `undo_deletes`, and the receipt's file stays in storage until the undo
-  // window has passed, instead of being removed here and now.
-  const undoId = existing
-    ? await deleteExpenseWithUndoFor(caller.userId, input.id)
-    : null;
-  if (!existing || !undoId) {
+  if (existing) {
+    // The web UI's undoable delete: the expense and its receipt are kept in
+    // `undo_deletes`, and the receipt's file stays in storage until the undo
+    // window has passed, instead of being removed here and now.
+    const undoId = await deleteExpenseWithUndoFor(caller.userId, input.id);
+    if (!undoId) {
+      return {
+        summary:
+          "No expense or pending item with that id. Call list_expenses to find it.",
+        data: { id: input.id },
+        isError: true,
+      };
+    }
     return {
-      summary: "No expense with that id. Call list_expenses to find it.",
-      data: { id: input.id },
-      isError: true,
+      summary: `Deleted: ${existing.description}, $${(existing.amountCents / 100).toFixed(2)} on ${existing.spentOn}. Tell the user exactly what you deleted, so they can add it back if it was the wrong one.`,
+      data: { id: input.id, deleted: true },
+    };
+  }
+  const pending = await selectPendingExpense(caller.userId, input.id);
+  const gone = pending
+    ? await deletePendingExpense(caller.userId, input.id)
+    : null;
+  if (pending && gone) {
+    await discardReceiptFiles([gone.imagePathname, gone.filePathname]);
+    return {
+      summary: `Taken off Pending Review: ${pending.description}, $${(pending.amountCents / 100).toFixed(2)} on ${pending.spentOn}. Tell the user exactly what you deleted, so they can add it back if it was the wrong one.`,
+      data: { id: input.id, kind: "pending", deleted: true },
     };
   }
   return {
-    summary: `Deleted: ${existing.description}, $${(existing.amountCents / 100).toFixed(2)} on ${existing.spentOn}. Tell the user exactly what you deleted, so they can add it back if it was the wrong one.`,
-    data: { id: input.id, deleted: true },
+    summary:
+      "No expense or pending item with that id. Call list_expenses to find it.",
+    data: { id: input.id },
+    isError: true,
   };
 }
 
