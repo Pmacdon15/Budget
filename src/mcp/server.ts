@@ -260,9 +260,9 @@ export function registerBudgetTools(server: McpServer) {
   server.registerTool(
     "edit_expense",
     {
-      title: "Edit a saved expense",
+      title: "Edit an expense",
       description:
-        'Changes a saved expense. Only use this when the user explicitly asks to change a specific expense; confirm which one first (find its id with list_expenses). Pass only the fields that change; account_id moves it to the account the user says it was really paid from, or "cash" when they say they paid cash.',
+        'Changes a saved expense or an item waiting for review (merchant, description, category, amount, date, or account_id). Only use this when the user explicitly asks to change a specific expense; confirm which one first (find its id with list_expenses). Pass only the fields that change; account_id moves it to the account the user says it was really paid from, or "cash" when they say they paid cash.',
       inputSchema: portable(editExpenseInputSchema),
       annotations: {
         readOnlyHint: false,
@@ -278,9 +278,9 @@ export function registerBudgetTools(server: McpServer) {
   server.registerTool(
     "delete_expense",
     {
-      title: "Delete a saved expense",
+      title: "Delete an expense",
       description:
-        "Deletes a saved expense (and its receipt, unless another part of a split still uses it) the same way deleting it in Budget does. Only use this when the user explicitly asks to delete a specific expense; confirm which one first (find its id with list_expenses). Never use it on your own initiative or to clean up duplicates without asking. Afterwards, tell the user exactly what you deleted.",
+        "Deletes a saved expense (and its receipt, unless another part of a split still uses it) the same way deleting it in Budget does, or takes an item waiting for review off the Review page (as rejecting it in Budget does). Only use this when the user explicitly asks to delete a specific expense; confirm which one first (find its id with list_expenses). Never use it on your own initiative or to clean up duplicates without asking. Afterwards, tell the user exactly what you deleted.",
       inputSchema: portable(deleteExpenseInputSchema),
       annotations: {
         readOnlyHint: false,
