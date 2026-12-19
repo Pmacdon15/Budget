@@ -164,7 +164,10 @@ export function prepareReceipt(input: ReceiptInput): PreparedReceipt {
         "The image isn't a JPEG. For a PDF attachment use pdf_base64; with no attachment send the email itself as email.html or email.text.",
       );
     } else if (jpeg.length > MAX_IMAGE_BYTES) {
-      unusable("The image is larger than 3MB.");
+      const sizeMb = (jpeg.length / (1024 * 1024)).toFixed(1);
+      unusable(
+        `The image is larger than 3MB (${sizeMb}MB). Compress or resize it under 3MB (JPEG), or send the receipt's text and amounts (or the email itself) instead.`,
+      );
     } else {
       image = jpeg;
       details.contentHash = sha256(image);
@@ -176,8 +179,9 @@ export function prepareReceipt(input: ReceiptInput): PreparedReceipt {
         "That file isn't a PDF. Send the PDF attachment's bytes, base64-encoded (plain base64, base64url or a data: URL all work).",
       );
     } else if (pdf.length > MAX_PDF_BYTES) {
+      const sizeMb = (pdf.length / (1024 * 1024)).toFixed(1);
       unusable(
-        "The PDF is larger than 3MB. Send its text and amounts instead, or the email itself.",
+        `The PDF is larger than 3MB (${sizeMb}MB). Send its text and amounts instead, or the email itself.`,
       );
     } else {
       file = { kind: "pdf", body: pdf, bytes: pdf.length };

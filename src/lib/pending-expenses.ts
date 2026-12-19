@@ -335,9 +335,16 @@ export const syncBankBalanceInputSchema = z.object({
 
 /** What `edit_expense` takes: the id plus only the fields that change. */
 export const editExpenseInputSchema = z.object({
-  id: z.uuid().describe("The expense's id, from list_expenses."),
+  id: z
+    .uuid()
+    .describe(
+      "A saved expense's id, or an id from pending_review, both from list_expenses.",
+    ),
   amount: dollars.optional().describe("New total, in dollars."),
   date: isoDate.optional().describe("New date, as YYYY-MM-DD."),
+  merchant: label("Merchant")
+    .optional()
+    .describe("New merchant (for items waiting for review)."),
   description: label("Description").optional(),
   category: z.enum(CATEGORY_NAMES).optional(),
   account_id: accountOrCash
@@ -348,7 +355,11 @@ export const editExpenseInputSchema = z.object({
 });
 
 export const deleteExpenseInputSchema = z.object({
-  id: z.uuid().describe("The expense's id, from list_expenses."),
+  id: z
+    .uuid()
+    .describe(
+      "A saved expense's id, or an id from pending_review, both from list_expenses.",
+    ),
 });
 
 /**

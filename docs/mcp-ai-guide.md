@@ -147,8 +147,8 @@ In Budget, receipts show next to the expense on **Spending**, the item on **Revi
 | `mark_bill_paid` | Marks a fixed bill paid for a `month`. With `paid_on` it comes off the balance; with `expense_id` it merges that saved expense into the bill so it counts once (`update_amount: true` also takes its amount) | Yes (destructive) |
 | `convert_expense_to_fixed_bill` | Makes a saved expense (`expense_id`) a fixed bill, linked as its first paid month, or marks a pending item (`pending_id`) a subscription | Yes (destructive) |
 | `unlink_fixed_bill` | Makes a linked or converted charge a normal expense again; the bill stays | Yes (destructive) |
-| `edit_expense` | Changes a saved expense: `id` plus only the fields that change (`amount`, `date`, `description`, `category`, `account_id`) | Yes (destructive) |
-| `delete_expense` | Deletes a saved expense: `id`, the same way deleting it in Budget does | Yes (destructive) |
+| `edit_expense` | Changes a saved expense or an item waiting for review: `id` plus only the fields that change (`amount`, `date`, `merchant`, `description`, `category`, `account_id`) | Yes (destructive) |
+| `delete_expense` | Deletes a saved expense (the same way deleting it in Budget does) or rejects an item waiting for review: `id` | Yes (destructive) |
 
 ## Examples
 
@@ -158,7 +158,7 @@ In Budget, receipts show next to the expense on **Spending**, the item on **Revi
 
 **An Amazon order and its shipping email.** The order confirmation for $62.10 on October 12 goes in as above. Later the assistant finds the "Your order has shipped" email for the same $62.10. `add_expense` answers `possible_duplicate`, matching the item already waiting for review. The assistant asks whether it's the same order; you say yes, and nothing more is added. If you'd bought the same thing twice that day, you'd say so and it would resubmit with `allow_duplicate: true`.
 
-**An order you haven't paid yet.** An email says *"Your order has been received and will be processed once payment has been confirmed"* for $250. The assistant adds it with `unpaid: true`. You approve it, and it shows *Not paid yet* without touching your bank balance. A few days later the assistant finds your e-Transfer for it and calls `mark_expense_paid` with that day, and from then on it comes off the balance.
+**An order you haven't paid yet.** An email says *"Your order has been received and will be processed once payment is confirmed"* for $250. The assistant adds it with `unpaid: true`. You approve it, and it shows *Not paid yet* without touching your bank balance. A few days later the assistant finds your e-Transfer for it and calls `mark_expense_paid` with that day, and from then on it comes off the balance.
 
 **A subscription and a price change.** A Google Play email says your Google AI Pro subscription *"continues and you've been charged"* $28.34. Nothing in `list_fixed_bills` matches, so the assistant asks: *"Google AI Pro looks monthly. Add it as a fixed bill for $28.34?"* Next month, your internet bill email shows $95.00 where your fixed bill says $85.00. The assistant asks *"Your internet went up from $85.00 to $95.00 — update it from November?"*. On a yes, it calls `edit_fixed_bill` with `from_month: "2026-11"` and `amount: 95`.
 
