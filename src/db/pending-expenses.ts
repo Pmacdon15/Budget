@@ -214,14 +214,18 @@ export async function updatePendingExpense(
   values: Pick<
     PendingValues,
     "spentOn" | "description" | "category" | "amountCents" | "accountId"
-  >,
+  > & { merchant?: string | null },
 ): Promise<boolean> {
-  // Leaving accountId out keeps the account the item has.
+  // Leaving accountId or merchant out keeps what the item already has.
   const changeAccount = values.accountId !== undefined;
+  const changeMerchant = values.merchant !== undefined;
   const paid = cashColumns(values.accountId);
   const rows = await db()`
     update pending_expenses
     set spent_on = ${values.spentOn}, description = ${values.description},
+        merchant = case when ${changeMerchant}::boolean
+                        then ${values.merchant ?? null}
+                        else merchant end,
         category = ${values.category}, amount_cents = ${values.amountCents},
         account_id = case when ${changeAccount}::boolean
                           then ${paid.accountId}::uuid
