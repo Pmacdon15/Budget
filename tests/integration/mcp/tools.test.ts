@@ -297,6 +297,61 @@ describe("edit_expense", () => {
     expect(result.isError).toBe(true);
     expect((await expenseRows())[0]).toMatchObject({ amount_cents: 12_345 });
   });
+
+  it("edits a pending review item's merchant, description, and category", async () => {
+    const added = await addExpense(A, {
+      amount: 45.67,
+      date: "2026-10-20",
+      merchant: "Shll",
+      description: "Gas",
+      category: "Other",
+    });
+    const id = String(added.data.id);
+
+    const edited = await editExpense(A, {
+      id,
+      merchant: "Shell",
+      description: "Fuel fill-up",
+      category: "Transportation",
+    });
+
+    expect(edited.isError).toBeUndefined();
+    expect(edited.data).toMatchObject({
+      id,
+      kind: "pending",
+      merchant: "Shell",
+      description: "Fuel fill-up",
+      category: "Transportation",
+      amount: 45.67,
+      date: "2026-10-20",
+    });
+    expect(
+      await rows(
+        "select merchant, description, category, amount_cents, spent_on::text as spent_on from pending_expenses where id = $1",
+        [id],
+      ),
+    ).toEqual([
+      {
+        merchant: "Shell",
+        description: "Fuel fill-up",
+        category: "Transportation",
+        amount_cents: 4567,
+        spent_on: "2026-10-20",
+      },
+    ]);
+  });
+
+  it("can't edit another user's pending review item", async () => {
+    const added = await addExpense(A, {
+      amount: 45.67,
+      date: "2026-10-20",
+      merchant: "Shell",
+      category: "Transportation",
+    });
+    const id = String(added.data.id);
+    const result = await editExpense(B, { id, merchant: "Other" });
+    expect(result.isError).toBe(true);
+  });
 });
 
 describe("delete_expense", () => {
@@ -332,6 +387,45 @@ describe("delete_expense", () => {
     expect((await deleteExpense(B, { id })).isError).toBe(true);
     expect(await expenseRows()).toHaveLength(1);
     expect(await rows("select id from undo_deletes")).toHaveLength(0);
+  });
+
+  it("deletes a pending review item so it can be re-added without a duplicate error", async () => {
+    const added = await addExpense(A, {
+      amount: 45.67,
+      date: "2026-10-20",
+      merchant: "Shell",
+      category: "Transportation",
+    });
+    const id = String(added.data.id);
+
+    const deleted = await deleteExpense(A, { id });
+    expect(deleted.isError).toBeUndefined();
+    expect(deleted.data).toEqual({ id, kind: "pending", deleted: true });
+    expect(
+      await rows("select id from pending_expenses where id = $1", [id]),
+    ).toHaveLength(0);
+
+    const readded = await addExpense(A, {
+      amount: 45.67,
+      date: "2026-10-20",
+      merchant: "Shell",
+      category: "Transportation",
+    });
+    expect(readded.data.status).toBe("pending_review");
+  });
+
+  it("can't delete another user's pending review item", async () => {
+    const added = await addExpense(A, {
+      amount: 45.67,
+      date: "2026-10-20",
+      merchant: "Shell",
+      category: "Transportation",
+    });
+    const id = String(added.data.id);
+    expect((await deleteExpense(B, { id })).isError).toBe(true);
+    expect(
+      await rows("select id from pending_expenses where id = $1", [id]),
+    ).toHaveLength(1);
   });
 
   it("says when the id doesn't exist", async () => {
