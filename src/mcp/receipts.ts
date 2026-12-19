@@ -166,7 +166,7 @@ export function prepareReceipt(input: ReceiptInput): PreparedReceipt {
     } else if (jpeg.length > MAX_IMAGE_BYTES) {
       const sizeMb = (jpeg.length / (1024 * 1024)).toFixed(1);
       unusable(
-        `The image is ${sizeMb}MB, which is larger than the 3MB limit. Compress or resize it under 3MB (JPEG), or send the receipt's text and amounts (or the email itself) instead.`,
+        `The image is larger than 3MB (${sizeMb}MB). Compress or resize it under 3MB (JPEG), or send the receipt's text and amounts (or the email itself) instead.`,
       );
     } else {
       image = jpeg;
@@ -181,7 +181,7 @@ export function prepareReceipt(input: ReceiptInput): PreparedReceipt {
     } else if (pdf.length > MAX_PDF_BYTES) {
       const sizeMb = (pdf.length / (1024 * 1024)).toFixed(1);
       unusable(
-        `The PDF is ${sizeMb}MB, which is larger than the 3MB limit. Send its text and amounts instead, or the email itself.`,
+        `The PDF is larger than 3MB (${sizeMb}MB). Send its text and amounts instead, or the email itself.`,
       );
     } else {
       file = { kind: "pdf", body: pdf, bytes: pdf.length };
