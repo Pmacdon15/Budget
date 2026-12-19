@@ -31,8 +31,8 @@ export const MCP_READ_TOOLS: readonly McpToolDoc[] = [
 export const MCP_WRITE_TOOLS: readonly McpToolDoc[] = [
   { name: "add_expense", title: "Add expense for review" },
   { name: "sync_bank_balance", title: "Set bank balance" },
-  { name: "edit_expense", title: "Edit a saved expense" },
-  { name: "delete_expense", title: "Delete a saved expense" },
+  { name: "edit_expense", title: "Edit an expense" },
+  { name: "delete_expense", title: "Delete an expense" },
   { name: "mark_expense_paid", title: "Mark an expense paid" },
   { name: "attach_receipt", title: "Attach a receipt" },
   { name: "add_fixed_bill", title: "Add a fixed bill" },
