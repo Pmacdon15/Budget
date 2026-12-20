@@ -21,10 +21,10 @@ export default function PipelineTestPage() {
         description={
           <>
             Each click sends a new error to Sentry. On production it should
-            become a GitHub issue with the <code>bug</code> label. Add the{" "}
-            <code>claude</code> label to it for a draft PR that adds the
-            error&apos;s ID to <code>docs/pipeline-test-log.md</code>. Close or
-            merge that PR, then resolve the issue in Sentry.
+            become a GitHub issue with the <code>claude</code> label, then a
+            draft PR that adds the error&apos;s ID to{" "}
+            <code>docs/pipeline-test-log.md</code>. Close or merge that PR, then
+            resolve the issue in Sentry.
           </>
         }
       />
