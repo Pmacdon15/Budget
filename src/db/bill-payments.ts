@@ -28,23 +28,36 @@ export type BillPaymentDetails = {
  * Marks a bill paid for `month`. Marking it again fills in details the first
  * mark didn't have (the day, the amount, the expense that paid it) and never
  * clears them.
+ *
+ * The callers check the bill is the user's first, but the SQL checks again:
+ * a bill or expense that isn't the user's is never written, and an existing
+ * mark is only ever updated by its owner. Returns false when nothing was
+ * written (the bill isn't the user's).
  */
 export async function insertBillPayment(
   userId: string,
   fixedItemId: string,
   month: string,
   details: BillPaymentDetails = {},
-) {
-  await db()`
+): Promise<boolean> {
+  const rows = await db()`
     insert into fixed_item_payments (user_id, fixed_item_id, month, paid_on,
                                      amount_cents, expense_id)
-    values (${userId}, ${fixedItemId}, ${month}, ${details.paidOn ?? null},
-            ${details.amountCents ?? null}, ${details.expenseId ?? null})
+    select f.user_id, f.id, ${month}, ${details.paidOn ?? null}::date,
+           ${details.amountCents ?? null}::int,
+           (select e.id from expenses e
+            where e.id = ${details.expenseId ?? null}::uuid
+              and e.user_id = f.user_id)
+    from fixed_items f
+    where f.id = ${fixedItemId} and f.user_id = ${userId}
     on conflict (fixed_item_id, month) do update
     set paid_on = coalesce(excluded.paid_on, fixed_item_payments.paid_on),
         amount_cents = coalesce(excluded.amount_cents, fixed_item_payments.amount_cents),
         expense_id = coalesce(excluded.expense_id, fixed_item_payments.expense_id)
+    where fixed_item_payments.user_id = excluded.user_id
+    returning fixed_item_id
   `;
+  return rows.length > 0;
 }
 
 export async function deleteBillPayment(
@@ -95,6 +108,8 @@ export async function linkExpenseToBillRow(
       on conflict (fixed_item_id, month) do update
       set paid_on = excluded.paid_on, amount_cents = excluded.amount_cents,
           expense_id = excluded.expense_id
+      -- Only ever the user's own mark, whatever the caller checked.
+      where fixed_item_payments.user_id = excluded.user_id
       returning fixed_item_id
     `,
   ]);

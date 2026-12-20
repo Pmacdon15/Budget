@@ -334,6 +334,8 @@ export async function approvePendingExpense(
       on conflict (fixed_item_id, month) do update
       set paid_on = excluded.paid_on, amount_cents = excluded.amount_cents,
           expense_id = excluded.expense_id
+      -- Only ever the user's own mark, whatever the caller checked.
+      where fixed_item_payments.user_id = excluded.user_id
       returning fixed_item_id
     )
     select id, fixed_item_id from saved
