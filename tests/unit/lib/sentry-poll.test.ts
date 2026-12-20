@@ -64,6 +64,7 @@ describe("pollSentry", () => {
         org: ORG,
         project: PROJECT,
         repo: REPO,
+        ref: "main",
         assignee: "Pmacdon15",
         now: NOW,
         max,
@@ -77,14 +78,14 @@ describe("pollSentry", () => {
     expect(fetchGitHub).not.toHaveBeenCalled();
   });
 
-  it("opens an issue for each new error, oldest first, without starting Claude", async () => {
+  it("opens an issue for each new error, oldest first, and starts Claude", async () => {
     const { run, writes } = setup(
       [issue("3"), issue("2"), issue("1")],
       [{ title: "Error 2", body: null }],
     );
     expect(await run()).toEqual([
-      "Opened #100 for BUDGET-1. Add the claude label to start Claude.",
-      "Opened #101 for BUDGET-3. Add the claude label to start Claude.",
+      "Opened #100 for BUDGET-1 and started Claude.",
+      "Opened #101 for BUDGET-3 and started Claude.",
       "1 already had an issue.",
     ]);
     expect(writes[0]).toEqual([
@@ -93,27 +94,27 @@ describe("pollSentry", () => {
         method: "POST",
         body: {
           title: "Error 1",
-          body: "# Sentry BUDGET-1: Error 1\n\n\n---\n_Opened from Sentry by the sentry-poll workflow._\n\nCheck that this is a real error from the app, then add the `claude` label to start Claude on it.\n",
-          labels: ["bug"],
+          body: "# Sentry BUDGET-1: Error 1\n\n\n---\n_Opened from Sentry by the sentry-poll workflow._\n",
+          labels: ["claude", "bug"],
           assignees: ["Pmacdon15"],
         },
       },
     ]);
-    expect(writes[1][0]).toBe(`/repos/${REPO}/issues`);
-    // Only the two issues: no claude.yml dispatch and no `claude` label.
-    expect(writes).toHaveLength(2);
-    expect(writes.some(([path]) => path.includes("/dispatches"))).toBe(false);
-    const labels = writes.map(
-      ([, write]) => (write as { body: { labels: string[] } }).body.labels,
-    );
-    expect(labels).toEqual([["bug"], ["bug"]]);
+    expect(writes[1]).toEqual([
+      `/repos/${REPO}/actions/workflows/claude.yml/dispatches`,
+      {
+        method: "POST",
+        body: { ref: "main", inputs: { issue_number: "100" } },
+      },
+    ]);
+    expect(writes).toHaveLength(4);
   });
 
   it("caps a run, shortens long titles and falls back to the numeric ID", async () => {
     const long = issue("9", { shortId: undefined, title: "x".repeat(300) });
     const { run, writes } = setup([issue("8"), long]);
     expect(await run(1)).toEqual([
-      "Opened #100 for 9. Add the claude label to start Claude.",
+      "Opened #100 for 9 and started Claude.",
       "1 more wait for the next run.",
     ]);
     const body = writes[0][1] as { body: { title: string } };
