@@ -27,7 +27,11 @@ export type ReceiptReading = Record<
 >;
 
 /** An item's current receipt: where it came from and what it says. */
-export type ExistingReceipt = ReceiptSource & { reading: ReceiptReading };
+export type ExistingReceipt = ReceiptSource & {
+  reading: ReceiptReading;
+  /** Whether there's a photo, PDF, email or other file to open. */
+  hasCopy: boolean;
+};
 
 const str = (value: unknown) => {
   if (value == null) return null;
@@ -80,6 +84,7 @@ const existingOf = (r: Row | undefined): ExistingReceipt | null =>
     ? {
         messageId: r.email_message_id ?? null,
         contentHash: r.content_hash ?? null,
+        hasCopy: Boolean(r.has_copy),
         reading: {
           merchant: str(r.merchant),
           purchasedOn: str(r.purchased_on),
@@ -98,7 +103,8 @@ export async function selectExpenseReceipt(
 ): Promise<ExistingReceipt | null> {
   const rows = await db()`
     select r.email_message_id, r.content_hash, r.merchant, r.purchased_on,
-           r.subtotal_cents, r.tax_cents, r.total_cents, r.raw_text
+           r.subtotal_cents, r.tax_cents, r.total_cents, r.raw_text,
+           (r.image_pathname is not null or r.file_pathname is not null) as has_copy
     from expenses e
     join receipts r on r.id = e.receipt_id and r.user_id = e.user_id
     where e.id = ${expenseId} and e.user_id = ${userId}
@@ -113,7 +119,8 @@ export async function selectIncomeReceipt(
 ): Promise<ExistingReceipt | null> {
   const rows = await db()`
     select r.email_message_id, r.content_hash, r.merchant, r.purchased_on,
-           r.subtotal_cents, r.tax_cents, r.total_cents, r.raw_text
+           r.subtotal_cents, r.tax_cents, r.total_cents, r.raw_text,
+           (r.image_pathname is not null or r.file_pathname is not null) as has_copy
     from income i
     join receipts r on r.id = i.receipt_id and r.user_id = i.user_id
     where i.id = ${incomeId} and i.user_id = ${userId}
@@ -210,7 +217,9 @@ export async function selectPendingIncomeReceipt(
            receipt->>'subtotal_cents' as subtotal_cents,
            receipt->>'tax_cents' as tax_cents,
            receipt->>'total_cents' as total_cents,
-           receipt->>'raw_text' as raw_text
+           receipt->>'raw_text' as raw_text,
+           (receipt->>'image_pathname' is not null
+            or receipt->>'file_pathname' is not null) as has_copy
     from pending_income
     where id = ${pendingId} and user_id = ${userId} and receipt is not null
   `;
@@ -230,7 +239,9 @@ export async function selectPendingReceipt(
            receipt->>'subtotal_cents' as subtotal_cents,
            receipt->>'tax_cents' as tax_cents,
            receipt->>'total_cents' as total_cents,
-           receipt->>'raw_text' as raw_text
+           receipt->>'raw_text' as raw_text,
+           (receipt->>'image_pathname' is not null
+            or receipt->>'file_pathname' is not null) as has_copy
     from pending_expenses
     where id = ${pendingId} and user_id = ${userId} and receipt is not null
   `;
@@ -304,7 +315,8 @@ export async function selectBillPaymentTarget(
   const rows = await db()`
     select p.expense_id, p.receipt_id, r.email_message_id, r.content_hash,
            r.merchant, r.purchased_on, r.subtotal_cents, r.tax_cents,
-           r.total_cents, r.raw_text
+           r.total_cents, r.raw_text,
+           (r.image_pathname is not null or r.file_pathname is not null) as has_copy
     from fixed_item_payments p
     join fixed_items f on f.id = p.fixed_item_id and f.user_id = p.user_id
     left join receipts r on r.id = p.receipt_id and r.user_id = p.user_id

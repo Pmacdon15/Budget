@@ -310,6 +310,77 @@ describe("rejected receipts", () => {
 });
 
 describe("attach_receipt", () => {
+  /** Every kind of thing a receipt can hang on, each holding a PDF. */
+  const withPdf: [string, () => Promise<Record<string, string>>][] = [
+    ["a saved expense", async () => ({ expense_id: await savedExpense() })],
+    [
+      "an item waiting for review",
+      async () => {
+        const added = await addExpense(A, order);
+        return { pending_id: String(added.data.id) };
+      },
+    ],
+    [
+      "a take-home entry",
+      async () => {
+        const [row] = await rows(
+          `insert into income (user_id, month, label, amount_cents)
+           values ('user_a', '2026-10', 'Pay', 8500) returning id`,
+        );
+        return { income_id: String(row?.id) };
+      },
+    ],
+    [
+      "income waiting for review",
+      async () => {
+        const [row] = await rows(
+          `insert into pending_income (user_id, label, payer, amount_cents, received_on)
+           values ('user_a', 'Pay', 'Acme', 8500, '2026-10-20') returning id`,
+        );
+        return { pending_id: String(row?.id) };
+      },
+    ],
+  ];
+
+  it.each(
+    withPdf,
+  )("details alone never replace the file on %s", async (_, make) => {
+    const target = await make();
+    const attached = await attachReceipt(A, {
+      ...target,
+      pdf_base64: PDF_BASE64,
+    });
+    expect(attached.data).toMatchObject({ receipt_kind: "pdf" });
+
+    const details = { ...target, merchant: "Acme", total: 85 };
+    const kept = await attachReceipt(A, details);
+    expect(kept.data.status).toBe("kept_existing_file");
+    expect(kept.summary).toContain("Nothing changed");
+    expect(deleteReceiptImage).not.toHaveBeenCalled();
+    // The PDF is still what's attached.
+    const again = await attachReceipt(A, { ...target, pdf_base64: PDF_BASE64 });
+    expect(again.data.status).toBe("already_attached");
+
+    // A new copy still replaces it.
+    const replaced = await attachReceipt(A, {
+      ...target,
+      pdf_base64: OTHER_PDF_BASE64,
+    });
+    expect(replaced.data.status).toBe("attached");
+    expect(deleteReceiptImage).toHaveBeenCalledTimes(1);
+  });
+
+  it("says there's no file to open when it saved only details", async () => {
+    const result = await attachReceipt(A, {
+      expense_id: await savedExpense(),
+      merchant: "Rogers",
+      total: 85,
+    });
+    expect(result.data.receipt_kind).toBe("details");
+    expect(result.summary).toContain("no file for the user to open");
+    expect(result.summary).not.toContain("can open and download");
+  });
+
   it("attaches a PDF to a saved expense, and re-attaching it changes nothing", async () => {
     const id = await savedExpense();
     const receipt = {

@@ -321,6 +321,9 @@ const SAVED_AS: Record<ReceiptKind, string> = {
   details: "(details only, no copy to open)",
 };
 
+const NO_COPY =
+  "There is no file for the user to open. If you have one, send it with attach_receipt; otherwise tell them they can upload it in Budget.";
+
 const notFound = (what: string, lookup: string): ToolResult => ({
   summary: `No ${what} with that id. Call ${lookup} to find it.`,
   data: {},
@@ -456,6 +459,15 @@ export async function attachReceiptFor(
     };
   }
 
+  // What a receipt says never replaces the file itself: replacing deletes it.
+  if (kind === "details" && target.existing?.hasCopy) {
+    return {
+      summary:
+        "Nothing changed: this already has a file the user can open, and you sent only details. To replace it, call attach_receipt again with a copy: the PDF (pdf_base64), a JPEG (image_jpeg_base64), or the email itself (email.html or email.text).",
+      data: { ...targetData(target), status: "kept_existing_file" },
+    };
+  }
+
   const receipt = await storePreparedReceipt(caller.userId, prepared);
   const result =
     target.kind === "expense"
@@ -486,7 +498,7 @@ export async function attachReceiptFor(
       ? ` to the ${target.month} payment of that fixed bill`
       : "";
   return {
-    summary: `Receipt attached${where} ${SAVED_AS[kind]}. The user can open and download it in Budget.${prepared.fallback ? ` ${prepared.fallback} The email itself was saved as the receipt instead.` : ""}`,
+    summary: `Receipt attached${where} ${SAVED_AS[kind]}. ${kind === "details" ? NO_COPY : "The user can open and download it in Budget."}${prepared.fallback ? ` ${prepared.fallback} The email itself was saved as the receipt instead.` : ""}`,
     data: {
       ...targetData(target),
       status: "attached",
