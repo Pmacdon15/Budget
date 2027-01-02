@@ -7,6 +7,7 @@ import { putReceiptFile, putReceiptImage } from "@/lib/receipt-store";
 import { putStatementPdf } from "@/lib/statement-store";
 import { recordStatement } from "@/mcp/account-tools";
 import { addExpense, attachReceipt, type McpCaller } from "@/mcp/tools";
+import { billing } from "../helpers/auth";
 import { rows } from "./../helpers/test-db";
 
 /*
@@ -79,6 +80,7 @@ const used = async () =>
   rows("select user_id, count, bytes::integer from receipt_upload_counts");
 
 beforeEach(() => {
+  billing.features.set("user_a", ["ai_receipts"]);
   vi.stubEnv("ANTHROPIC_API_KEY", "");
   vi.stubEnv("AI_GATEWAY_API_KEY", "");
   vi.stubEnv("RECEIPT_UPLOADS_PER_DAY", "2");

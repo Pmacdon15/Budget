@@ -45,6 +45,8 @@ function claudeReplies(input: Record<string, unknown>) {
 }
 
 beforeEach(() => {
+  billing.features.set("user_a", ["ai_receipts"]);
+  billing.features.set("user_b", ["ai_receipts"]);
   vi.unstubAllGlobals();
   vi.stubEnv("ANTHROPIC_API_KEY", "");
   vi.stubEnv("AI_GATEWAY_API_KEY", "");
@@ -83,9 +85,9 @@ describe("POST /api/receipts", () => {
     );
   });
 
-  it("reads only for a plan with ai_receipts once that's turned on", async () => {
+  it("reads only for a plan with ai_receipts", async () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "sk-test");
-    vi.stubEnv("RECEIPT_READING_PAID", "1");
+    billing.features.clear();
     const fetch = claudeReplies({ merchant: "Costco", total: 113 });
 
     const without = await upload(JPEG);

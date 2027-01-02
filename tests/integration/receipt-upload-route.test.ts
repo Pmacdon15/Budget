@@ -69,6 +69,8 @@ function claudeReplies(input: Record<string, unknown>) {
 }
 
 beforeEach(() => {
+  billing.features.set("user_a", ["ai_receipts"]);
+  billing.features.set("user_b", ["ai_receipts"]);
   vi.unstubAllGlobals();
   vi.stubEnv("ANTHROPIC_API_KEY", "");
   vi.stubEnv("AI_GATEWAY_API_KEY", "");
@@ -78,7 +80,7 @@ beforeEach(() => {
 describe("POST /api/receipts/upload", () => {
   it("saves a file unread, here and for AI apps, without ai_receipts on the plan", async () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "sk-test");
-    vi.stubEnv("RECEIPT_READING_PAID", "1");
+    billing.features.clear();
     const fetch = claudeReplies({ merchant: "Ducati", total: 145.17 });
     const id = await expenseOf("user_a");
     const response = await send(id, PDF, "invoice.pdf", "application/pdf");

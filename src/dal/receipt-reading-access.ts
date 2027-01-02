@@ -1,17 +1,17 @@
 import "server-only";
 import { auth } from "@clerk/nextjs/server";
 import { paidFeaturesOf } from "@/dal/bank-feed-access";
-import { AI_RECEIPTS_FEATURE, receiptReadingIsPaid } from "@/lib/receipt-plan";
+
+/** The Clerk Billing feature a plan needs for AI receipt reading. */
+const AI_RECEIPTS_FEATURE = "ai_receipts";
 
 /*
  * Whether someone's receipts are read with AI: their Clerk plan has the
  * feature ai_receipts. Without it a receipt is still saved, just not read.
- * Everyone has it until RECEIPT_READING_PAID is on.
  */
 
 /** Whether the signed-in user's plan includes AI receipt reading. */
 export async function canReadReceipts(): Promise<boolean> {
-  if (!receiptReadingIsPaid()) return true;
   const { has } = await auth();
   return has?.({ feature: AI_RECEIPTS_FEATURE }) ?? false;
 }
@@ -22,7 +22,6 @@ export async function canReadReceipts(): Promise<boolean> {
  * that was paid for, and the scan limit still applies.
  */
 export async function canReadReceiptsOf(userId: string): Promise<boolean> {
-  if (!receiptReadingIsPaid()) return true;
   try {
     return (await paidFeaturesOf(userId)).has(AI_RECEIPTS_FEATURE);
   } catch {

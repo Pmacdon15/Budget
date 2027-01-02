@@ -336,7 +336,7 @@ export function registerBudgetTools(server: McpServer) {
     {
       title: "Read a saved receipt",
       description:
-        "What a saved expense's (expense_id) or pending item's (pending_id) receipt says: merchant, date, amounts, currency and text, as read when it was saved, including files the user uploaded in Budget. With read_file: true, reads its PDF, photo or email with AI now (uses one receipt scan). Changes nothing: to fix an amount from it, ask the user (for another currency, what their card was charged in CAD), then call edit_expense.",
+        "What a saved expense's (expense_id) or pending item's (pending_id) receipt says: merchant, date, amounts, currency and text, as read when it was saved, including files the user uploaded in Budget. With read_file: true, reads its PDF, photo or email with AI now (uses one receipt scan, and needs a paid plan that includes AI reading). Changes nothing: to fix an amount from it, ask the user (for another currency, what their card was charged in CAD), then call edit_expense.",
       inputSchema: portable(readReceiptInputSchema),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
