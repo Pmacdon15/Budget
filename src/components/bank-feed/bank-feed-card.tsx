@@ -22,7 +22,7 @@ import {
 } from "@/lib/bank-feed";
 import { statementMonths } from "@/lib/bank-statement";
 import { formatMoney } from "@/lib/money";
-import { monthLabel, TIME_ZONE } from "@/lib/month";
+import { TIME_ZONE } from "@/lib/month";
 import {
   BankAccountPicker,
   DisconnectButton,
@@ -31,6 +31,7 @@ import {
   RefreshData,
   SyncNowButton,
 } from "./bank-feed-controls";
+import { MonthLinks } from "./month-links";
 
 const when = new Intl.DateTimeFormat("en-CA", {
   month: "short",
@@ -89,20 +90,7 @@ function BankStatements({
           <summary className="cursor-pointer py-1 underline underline-offset-4">
             Monthly statements ({months.length})
           </summary>
-          <ul className="flex max-h-40 flex-wrap gap-x-3 gap-y-1 overflow-y-auto py-1">
-            {months.map((m) => (
-              <li key={m}>
-                <a
-                  href={`/api/bank-statements/${bank.id}?month=${m}`}
-                  download
-                  aria-label={`${bank.name} statement for ${monthLabel(m)}, PDF`}
-                  className="underline underline-offset-4"
-                >
-                  {monthLabel(m, "short")}
-                </a>
-              </li>
-            ))}
-          </ul>
+          <MonthLinks bank={bank} months={months} />
         </details>
       ) : null}
     </div>

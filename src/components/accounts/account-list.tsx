@@ -1,4 +1,5 @@
 import { ArrowRightLeft, FileDown, Landmark, Plus } from "lucide-react";
+import { MonthLinks } from "@/components/bank-feed/month-links";
 import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { getAccounts, getStatements, getTransfers } from "@/dal/accounts";
+import { getBankFeed } from "@/dal/bank-feed";
 import {
   type Account,
   type AccountStatement,
@@ -24,6 +26,8 @@ import {
   totalOwedCents,
 } from "@/lib/accounts";
 import { balanceDebitLabel } from "@/lib/bank-balance";
+import type { LinkedBankAccount } from "@/lib/bank-feed";
+import { statementMonths } from "@/lib/bank-statement";
 import { formatMoney } from "@/lib/money";
 import { requestToday } from "@/lib/now";
 import { cn } from "@/lib/utils";
@@ -121,10 +125,12 @@ export async function AccountsSummary({ month }: Props) {
 /** One card per account, primary chequing first. */
 export async function AccountCards({ month }: Props) {
   await month;
-  const [accounts, statements] = await Promise.all([
+  const [accounts, statements, feed] = await Promise.all([
     getAccounts(),
     getStatements(),
+    getBankFeed(),
   ]);
+  const banks = feed?.connections.flatMap((c) => c.accounts) ?? [];
 
   if (accounts.length === 0) {
     return (
@@ -151,6 +157,7 @@ export async function AccountCards({ month }: Props) {
           key={account.id}
           account={account}
           statements={statements.filter((s) => s.accountId === account.id)}
+          bank={banks.find((b) => b.accountId === account.id)}
         />
       ))}
     </div>
@@ -169,9 +176,12 @@ function Detail({ label, value }: { label: string; value: string }) {
 function AccountCard({
   account,
   statements,
+  bank,
 }: {
   account: Account;
   statements: AccountStatement[];
+  /** The linked bank account that feeds this one, if any. */
+  bank?: LinkedBankAccount;
 }) {
   const note = balanceNote(account);
   const debit = balanceDebitLabel(account);
@@ -249,37 +259,68 @@ function AccountCard({
             ))}
           </dl>
         ) : null}
-        {statements.length > 0 ? (
-          <div className="grid gap-1">
-            <p className="font-medium text-sm">Statements</p>
-            <ul className="grid gap-1 text-sm">
-              {statements.slice(0, 6).map((s) => (
-                <li
-                  key={s.id}
-                  className="flex items-center justify-between gap-3"
-                >
-                  <span className="text-muted-foreground">
-                    {dateLabel(s.closingDate)} ·{" "}
-                    <span className="tabular-nums">
-                      {formatMoney(s.balanceCents)}
-                    </span>
-                  </span>
-                  {s.hasPdf ? (
-                    <a
-                      href={`/api/statements/${s.id}/pdf`}
-                      className="flex items-center gap-1 underline underline-offset-4"
-                      download
-                    >
-                      <FileDown className="size-3.5" /> PDF
-                    </a>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
+        <Statements statements={statements} bank={bank} />
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * An account's statements, folded away until they're wanted: the ones the
+ * bank issued, then a PDF for each month of a linked account's history.
+ */
+function Statements({
+  statements,
+  bank,
+}: {
+  statements: AccountStatement[];
+  bank?: LinkedBankAccount;
+}) {
+  const months = statementMonths(bank?.since ?? null);
+  const count = statements.length + months.length;
+  if (count === 0) return null;
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer font-medium">
+        Statements ({count})
+      </summary>
+      <div className="grid gap-3 pt-2">
+        {statements.length > 0 ? (
+          <ul className="grid max-h-48 gap-1 overflow-y-auto">
+            {statements.map((s) => (
+              <li
+                key={s.id}
+                className="flex items-center justify-between gap-3"
+              >
+                <span className="text-muted-foreground">
+                  {dateLabel(s.closingDate)} ·{" "}
+                  <span className="tabular-nums">
+                    {formatMoney(s.balanceCents)}
+                  </span>
+                </span>
+                {s.hasPdf ? (
+                  <a
+                    href={`/api/statements/${s.id}/pdf`}
+                    className="flex items-center gap-1 underline underline-offset-4"
+                    download
+                  >
+                    <FileDown className="size-3.5" /> PDF
+                  </a>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {bank && months.length > 0 ? (
+          <div>
+            <p className="text-muted-foreground text-xs">
+              Monthly PDFs, made from your linked bank’s transactions
+            </p>
+            <MonthLinks bank={bank} months={months} />
+          </div>
+        ) : null}
+      </div>
+    </details>
   );
 }
 
