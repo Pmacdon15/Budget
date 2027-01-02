@@ -162,7 +162,16 @@ export async function restoreExpense(
       insert into expenses
       -- An expense deleted before cash existed has no paid_cash: not cash.
       select (jsonb_populate_record(
-        null::expenses, '{"paid_cash": false}'::jsonb || entry.record
+        null::expenses,
+        '{"paid_cash": false, "category_guessed": false}'::jsonb || entry.record
+        -- The bank may have taken the charge back in the meantime.
+        || case
+          when entry.record->>'bank_transaction_id' is null or exists (
+            select 1 from bank_transactions b
+            where b.id::text = entry.record->>'bank_transaction_id'
+          ) then '{}'::jsonb
+          else '{"bank_transaction_id": null}'::jsonb
+        end
       )).*
       from entry
       where entry.record->>'user_id' = ${userId}
@@ -250,6 +259,13 @@ export async function restoreIncome(
               and r.user_id = ${userId}
           ) then '{}'::jsonb
           else '{"receipt_id": null}'::jsonb
+        end
+        || case
+          when entry.record->>'bank_transaction_id' is null or exists (
+            select 1 from bank_transactions b
+            where b.id::text = entry.record->>'bank_transaction_id'
+          ) then '{}'::jsonb
+          else '{"bank_transaction_id": null}'::jsonb
         end
         -- And the bill or expense it was a share of.
         || case

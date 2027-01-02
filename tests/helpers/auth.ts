@@ -1,6 +1,21 @@
 /** Who Clerk's mocked `auth()` reports as signed in. `null` means signed out. */
 export const authState: { userId: string | null } = { userId: "user_a" };
 
+/** Clerk Billing: who is subscribed to what, and the accounts that are gone. */
+export const billing = {
+  features: new Map<string, string[]>(),
+  deleted: new Set<string>(),
+  down: false,
+  /** Each user's email, and whether they verified it. */
+  emails: new Map<string, { email: string; verified: boolean }>(),
+  reset() {
+    billing.features.clear();
+    billing.deleted.clear();
+    billing.down = false;
+    billing.emails.clear();
+  },
+};
+
 export function signInAs(userId: string) {
   authState.userId = userId;
 }

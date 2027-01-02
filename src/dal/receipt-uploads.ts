@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import { canReadReceipts } from "@/dal/receipt-reading-access";
 import { claimReceiptScan } from "@/dal/receipt-scans";
 import { claimBlobUpload } from "@/dal/receipt-upload-limits";
 import {
@@ -12,6 +13,7 @@ import { setIncomeReceipt } from "@/db/receipt-files";
 import { emailDocument, emailHtmlToText } from "@/lib/email-html";
 import type { ReceiptDetails } from "@/lib/pending-expenses";
 import {
+  NOT_IN_PLAN,
   type ReadableReceipt,
   readReceiptSafely,
   type ScanResult,
@@ -151,7 +153,9 @@ async function storeUpload(
   const readable = readableOf(kind, upload, html);
   let reading: ScanResult | null = null;
   let limited: string | undefined;
-  if (readable) {
+  if (readable && !(await canReadReceipts())) {
+    reading = NOT_IN_PLAN;
+  } else if (readable) {
     const claim = await claimReceiptScan(userId);
     if (claim.allowed) reading = await readReceiptSafely(readable);
     else limited = claim.message;
@@ -207,6 +211,7 @@ async function storeUpload(
       recognised: reading?.recognised ?? false,
       fields,
       ...(reading?.unavailable ? { unavailable: true } : {}),
+      ...(reading?.notInPlan ? { notInPlan: true } : {}),
       ...(limited ? { limited } : {}),
       ...(readable ? {} : { unreadable: true }),
     },

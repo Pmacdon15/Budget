@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, vi } from "vitest";
-import { clerkOAuth, signInAs } from "../helpers/auth";
+import { billing, clerkOAuth, signInAs } from "../helpers/auth";
 import { resetTestDb, startTestDb } from "../helpers/test-db";
 
 // The app's Neon client is swapped for an in-memory Postgres running the real schema.
@@ -10,9 +10,13 @@ vi.mock("@/db/client", async () => {
 });
 
 vi.mock("@clerk/nextjs/server", async () => {
-  const { authState, clerkOAuth } = await import("../helpers/auth");
+  const { authState, billing, clerkOAuth } = await import("../helpers/auth");
   return {
-    auth: vi.fn(async () => ({ userId: authState.userId })),
+    auth: vi.fn(async () => ({
+      userId: authState.userId,
+      has: ({ feature }: { feature: string }) =>
+        (billing.features.get(authState.userId ?? "") ?? []).includes(feature),
+    })),
     // The MCP endpoint asks Clerk about OAuth access tokens directly.
     clerkClient: vi.fn(async () => ({
       authenticateRequest: vi.fn(async (request: Request) =>
@@ -21,9 +25,53 @@ vi.mock("@clerk/nextjs/server", async () => {
       idPOAuthAccessToken: {
         verify: vi.fn(async (token: string) => clerkOAuth.verify(token)),
       },
+      users: {
+        getUser: async (id: string) => {
+          if (billing.deleted.has(id)) {
+            throw Object.assign(new Error("Not found"), { status: 404 });
+          }
+          const address = billing.emails.get(id);
+          return {
+            id,
+            emailAddresses: address
+              ? [
+                  {
+                    emailAddress: address.email,
+                    verification: {
+                      status: address.verified ? "verified" : "unverified",
+                    },
+                  },
+                ]
+              : [],
+          };
+        },
+      },
+      billing: {
+        getUserBillingSubscription: async (id: string) => {
+          if (billing.down) {
+            throw Object.assign(new Error("Down"), { status: 503 });
+          }
+          const features = billing.features.get(id) ?? [];
+          return {
+            subscriptionItems: [
+              {
+                status: "active",
+                periodEnd: null,
+                plan: { features: features.map((slug) => ({ slug })) },
+              },
+            ],
+          };
+        },
+      },
     })),
   };
 });
+
+// Clerk's pricing table needs its provider and network; pages only place it.
+vi.mock("@clerk/nextjs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@clerk/nextjs")>()),
+  PricingTable: () => null,
+}));
 
 vi.mock("next/navigation", async () => {
   const { RedirectError } = await import("../helpers/auth");
@@ -63,4 +111,5 @@ beforeEach(async () => {
   await resetTestDb();
   signInAs("user_a");
   clerkOAuth.reset();
+  billing.reset();
 });

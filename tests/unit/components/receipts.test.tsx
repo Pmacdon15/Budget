@@ -719,6 +719,20 @@ describe("scanning with the camera or the photo library", () => {
     );
   });
 
+  it("says when the plan doesn't include reading", async () => {
+    scanReturns({
+      image: PHOTO,
+      recognised: false,
+      fields: {},
+      notInPlan: true,
+    });
+    const read = await scanReceipt(new Blob(["x"]));
+    renderWithQuery(<ExpenseDialog month="2026-10" open scan={scan(read)} />);
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "Your plan doesn't include AI receipt reading",
+    );
+  });
+
   it("passes the unavailable flag through from the server", async () => {
     scanReturns({
       image: PHOTO,

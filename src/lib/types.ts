@@ -53,6 +53,18 @@ export type IncomeEntry = {
   } | null;
 };
 
+/** A charge as the bank reported it: the stand-in until there's a receipt. */
+export type BankRecord = {
+  bank: string;
+  account: string;
+  mask: string | null;
+  date: string;
+  /** The bank's own wording, e.g. "COSTCO WHOLESALE W55". */
+  name: string;
+  merchant: string | null;
+  amountCents: number;
+};
+
 export type Expense = {
   id: string;
   month: string;
@@ -75,6 +87,10 @@ export type Expense = {
    * expense saved before accounts). Absent when the query didn't read it.
    */
   accountId?: string | null;
+  /** It came from a linked bank, or was matched to a charge there. */
+  fromBank?: boolean;
+  /** The bank's record of it, while it has no receipt. */
+  bankRecord?: BankRecord;
   /**
    * What others sent back for it, never more than its amount. `amountCents`
    * stays what was charged; see `expenseCost` for what it cost the user.
@@ -114,6 +130,8 @@ export type ScanResult = {
   fields: ScannedFields;
   /** True when the AI couldn't be reached, as opposed to the photo being unreadable. */
   unavailable?: boolean;
+  /** The user's plan doesn't include AI reading, so it wasn't read. */
+  notInPlan?: boolean;
 };
 
 /** What `POST /api/receipts` answers: the stored photo's pathname plus the reading. */

@@ -70,11 +70,13 @@ export function ExpenseDialog({
   const description = editing
     ? "One-off spending like groceries, gas or a night out."
     : scan
-      ? scan.unavailable
-        ? "Receipt reading isn't available right now. Fill in the details; the photo is still saved with it."
-        : scan.recognised
-          ? "Read from your receipt — check the details, then save."
-          : "Couldn't make out this receipt. Fill in the details; the photo is still saved with it."
+      ? scan.notInPlan
+        ? "Your plan doesn't include AI receipt reading. Fill in the details; the photo is still saved with it."
+        : scan.unavailable
+          ? "Receipt reading isn't available right now. Fill in the details; the photo is still saved with it."
+          : scan.recognised
+            ? "Read from your receipt — check the details, then save."
+            : "Couldn't make out this receipt. Fill in the details; the photo is still saved with it."
       : "One-off spending like groceries, gas or a night out.";
 
   return (

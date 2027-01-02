@@ -5,7 +5,8 @@ import { POST as upload } from "@/app/api/receipts/upload/route";
 import { insertExpense } from "@/db/expenses";
 import type * as ReceiptStore from "@/lib/receipt-store";
 import { putReceiptFile, putReceiptImage } from "@/lib/receipt-store";
-import { signInAs, signOut } from "./../helpers/auth";
+import { readReceipt } from "@/mcp/tools";
+import { billing, signInAs, signOut } from "./../helpers/auth";
 import { rows } from "./../helpers/test-db";
 
 /*
@@ -68,6 +69,8 @@ function claudeReplies(input: Record<string, unknown>) {
 }
 
 beforeEach(() => {
+  billing.features.set("user_a", ["ai_receipts"]);
+  billing.features.set("user_b", ["ai_receipts"]);
   vi.unstubAllGlobals();
   vi.stubEnv("ANTHROPIC_API_KEY", "");
   vi.stubEnv("AI_GATEWAY_API_KEY", "");
@@ -75,6 +78,40 @@ beforeEach(() => {
 });
 
 describe("POST /api/receipts/upload", () => {
+  it("saves a file unread, here and for AI apps, without ai_receipts on the plan", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-test");
+    billing.features.clear();
+    const fetch = claudeReplies({ merchant: "Ducati", total: 145.17 });
+    const id = await expenseOf("user_a");
+    const response = await send(id, PDF, "invoice.pdf", "application/pdf");
+    expect(await response.json()).toMatchObject({
+      kind: "pdf",
+      reading: { recognised: false, notInPlan: true },
+    });
+
+    vi.mocked(get).mockImplementation(
+      async () =>
+        ({
+          statusCode: 200,
+          stream: new Response(new Uint8Array(PDF)).body,
+          blob: { contentType: "application/pdf" },
+        }) as never,
+    );
+    const read = () =>
+      readReceipt(
+        { userId: "user_a", client: "Claude" },
+        { expense_id: id, read_file: true },
+      );
+    expect((await read()).data.read).toBe("not_in_plan");
+    expect(fetch).not.toHaveBeenCalled();
+
+    billing.features.set("user_a", ["ai_receipts"]);
+    expect((await read()).data.read).toBe("read");
+    billing.features.clear();
+    billing.down = true;
+    expect((await read()).data.read).toBe("read");
+  });
+
   it("keeps a PDF, reads it as a document and returns the total and currency", async () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "sk-test");
     const fetch = claudeReplies({

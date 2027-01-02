@@ -30,7 +30,17 @@ export async function selectMatchingExpenses(
   const rows = await db()`
     select e.id, e.month, e.spent_on, e.description, e.category,
            e.amount_cents, e.receipt_id, e.unpaid, e.fixed_item_id, e.account_id,
-           e.paid_cash,
+           e.paid_cash, e.bank_transaction_id is not null as from_bank,
+           (select jsonb_build_object(
+                     'bank', c.institution_name, 'account', b.name,
+                     'mask', b.mask,
+                     'date', to_char(t.posted_on, 'YYYY-MM-DD'),
+                     'name', t.name, 'merchant', t.merchant,
+                     'amountCents', t.amount_cents)
+            from bank_transactions t
+            join bank_accounts b on b.id = t.bank_account_id
+            join bank_connections c on c.id = b.connection_id
+            where t.id = e.bank_transaction_id and e.receipt_id is null) as bank_record,
            (select r.image_pathname is not null from receipts r
             where r.id = e.receipt_id) as receipt_has_photo,
            (select r.file_kind from receipts r

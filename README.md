@@ -6,7 +6,7 @@ A personal monthly budgeting app — live at **[budget.patmac.ca](https://budget
 - **Expenses to fixed bills** — a subscription or membership logged as an expense can become a fixed bill: **Make fixed bill** in an expense's ⋯ menu on Spending (pre-filled from the expense, saved only when you confirm), or **Find subscriptions** to review the charges from the last six months that look like subscriptions or memberships (a subscription word or service, the Subscriptions category, or the same merchant charging a similar amount every month; never usage charges like API credits or top-ups) and convert the ones you tick in one go. When a charge already looks like one of your bills (the same matching as `find_matching_fixed_bill`), paying that bill is offered first, optionally at the new amount, so nothing becomes two bills. The expense becomes that month's payment of the bill, so it's counted once on the bank balance and in leftover spend. The MCP tools `convert_expense_to_fixed_bill` and `mark_bill_paid` with `expense_id` use the same code (`src/dal/expense-bills.ts`).
 - **Take-home** — record what actually landed each month (one entry per paycheque). Shows a rolling 3-month average and a 12-month trend.
 - **Spending** — one-off expenses by category (including Auto, Food and Alcohol).
-  - **Scan receipt** — take a photo with the camera or pick one, from the Spending page or inside any Add expense form; AI reads the store, date, total, tax and category and pre-fills the expense for you to confirm. A receipt with things from several categories (groceries and beer, say) is split into one expense per category; the AI suggests the split and you can adjust it. Any new expense can be split by hand too. The photo and everything read off it are saved with the expense (📎 opens it).
+  - **Scan receipt** (AI reading is part of a paid plan; without one the photo is saved and you fill in the details) — take a photo with the camera or pick one, from the Spending page or inside any Add expense form; AI reads the store, date, total, tax and category and pre-fills the expense for you to confirm. A receipt with things from several categories (groceries and beer, say) is split into one expense per category; the AI suggests the split and you can adjust it. Any new expense can be split by hand too. The photo and everything read off it are saved with the expense (📎 opens it).
   - **Download** — expenses as **CSV**, **Excel** or **PDF** for any month range, with checkboxes to choose the categories. PDFs can include the receipt photos.
 - **Splits** — money someone sends you for a shared cost can be marked as a split on **Review** instead of take-home: a bill set up as split (rent with a roommate), or, with **Split…**, any other bill or an expense from the last few months. It then costs only your part. Anything sent beyond the cost still counts as take-home, and account balances keep the full amounts.
 - **Overview** — this month at a glance: take-home, bills, spending, what's left, a 12-month history chart and a category breakdown.
@@ -15,6 +15,7 @@ A personal monthly budgeting app — live at **[budget.patmac.ca](https://budget
 - **Bank balance** — your primary chequing account's balance: enter what your account shows (negative is fine when overdrawn), or let your AI set it from a bank alert. Expenses dated on or after that day, added after the balance, come off it, so the card shows what's left in the bank, with a line like "Entered $1,000.00, less $40.00 spent since". Anything dated earlier is already in your bank's number, so it never comes off, even if you add it or approve it from Review afterwards. Editing, deleting or undoing an expense keeps it right, because the debit is worked out from the expenses that exist now, and entering a new balance starts fresh.
 - **Monthly report** — summary vs. last month and your 12-month average, category breakdown, every line item, plus **Print / PDF** and **CSV** export.
 - **AI connector** — an [MCP](https://modelcontextprotocol.io) server at `https://budget.patmac.ca/api/mcp` that Claude, Muse, Gemini or any MCP-capable assistant can connect to. Ask it to go through your email, and it suggests a category for each bill, receipt or order and checks with you, then sends it to **Review**. Nothing counts until you approve it there, where you can also edit or reject it. It can save the bill or receipt email itself (its PDF attachment, a JPEG, or the email when there's no attachment) as the receipt, which you can open and download in Budget, keep an unpaid order off your bank balance until it sees the payment, add fixed bills for clear subscriptions, update a bill's price from the month it changed, tick bills paid (an e-Transfer you sent with the message "rent" ticks off your Rent bill), set your bank balance from a bank alert, and edit or delete an expense when you explicitly ask. See [docs/mcp-ai-guide.md](docs/mcp-ai-guide.md) for how to connect and the rules the assistant follows.
+- **Linked banks** (paid) — link 1, 3 or 5 banks, depending on the plan, through [Plaid](https://plaid.com) on **Accounts**. Charges go straight into your expenses with their fixed bill or a category, balances follow the bank, and payments between your own accounts count as transfers. Only deposits wait on **Review**. A charge already in Budget is linked, not added twice, and a receipt an AI app sends for one (`add_expense`) is attached to it, with the category you confirmed. So is one you scan in Budget. Until then the charge shows the bank's own record in the receipt's place. See [Linked banks](#linked-banks-plaid).
 
 ## Stack
 
@@ -89,6 +90,8 @@ Receipt reading uses Claude through **Vercel AI Gateway**. On Vercel it signs in
 | `AI_GATEWAY_API_KEY` | Use the gateway outside Vercel (local dev) |
 | `RECEIPT_VISION_MODEL` | Use a different model (defaults to Claude Opus 5.5) |
 
+**Who gets it:** anyone whose plan in Clerk Billing has the feature `ai_receipts` (`src/dal/receipt-reading-access.ts`). Anyone else's receipts are still saved, just not read, including when an AI app asks with `read_file: true`.
+
 With none of these available, scanning still saves the photo and opens an empty form.
 
 Every write to the Blob store (a scanned photo, an uploaded receipt file of any kind, and receipts or statement PDFs sent by AI apps) is first claimed against the user's daily upload budget (`receipt_upload_counts`, one race-safe upsert per upload, per UTC day). Past it, the upload routes answer `429` with `Retry-After` and the MCP tools return a tool error; nothing is stored either way. Optional overrides:
@@ -105,6 +108,22 @@ bun install
 bun run db:migrate   # optional locally; build runs it too
 bun dev
 ```
+
+### Linked banks (Plaid)
+
+Hidden until these are set:
+
+| Variable | What |
+| --- | --- |
+| `PLAID_CLIENT_ID`, `PLAID_SECRET` | From the Plaid dashboard. The secret is different for each environment. |
+| `PLAID_ENV` | `production`, or `sandbox` (the default) for Plaid's fake banks. Use sandbox outside production. |
+| `BANK_TOKEN_KEY` | 32 random bytes in hex or base64 (`openssl rand -hex 32`). Encrypts each bank's token. Lose it and every bank has to be linked again. |
+
+- **Admins:** the verified emails in `ADMIN_EMAILS` (comma-separated) get 5 banks and AI receipt reading without a plan (`src/dal/admin.ts`). Handy before billing is live. Redeploy after changing it.
+- **Who gets it:** anyone whose plan in Clerk Billing has the feature `banks_1`, `banks_3` or `banks_5`, which allow that many banks (`src/dal/bank-feed-access.ts`). Create three **user** plans in the Clerk dashboard and put one feature on each. People upgrade on `/plans`. The check is in `syncBanks`, so nothing syncs without it. When a plan ends, its banks are paused: still linked, but no expenses or balances come in until a plan covers them again, and then they catch up. A smaller plan pauses the newest banks. Plaid may keep charging for a paused bank until it's disconnected.
+- **Updates:** Plaid calls `/api/plaid/webhook` (signature checked) when a bank has something new, and a daily cron job catches what was missed. It also disconnects, at Plaid too, the banks of deleted accounts.
+- **Code:** `src/lib/bank-feed.ts` decides what each transaction becomes, `src/dal/bank-sync.ts` reads the banks and writes the entries.
+- **Try it in the sandbox:** pick any bank and sign in with `user_good` / `pass_good`.
 
 ## Scripts
 

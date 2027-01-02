@@ -6,6 +6,7 @@ import {
   TransferList,
   TransfersCard,
 } from "@/components/accounts/account-list";
+import { BankFeedCard } from "@/components/bank-feed/bank-feed-card";
 import { PageHeader } from "@/components/page-header";
 import {
   ActionsSkeleton,
@@ -45,6 +46,10 @@ export default function AccountsPage({
 
       <Suspense fallback={<SplitCardsSkeleton />}>
         <AccountCards month={month} />
+      </Suspense>
+
+      <Suspense fallback={null}>
+        <BankFeedCard month={month} />
       </Suspense>
 
       <TransfersCard>

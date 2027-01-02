@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import { canReadReceiptsOf } from "@/dal/receipt-reading-access";
 import { claimReceiptScan } from "@/dal/receipt-scans";
 import { claimBlobUpload } from "@/dal/receipt-upload-limits";
 import { selectExpenseById, setExpenseReceipt } from "@/db/expenses";
@@ -63,6 +64,7 @@ import {
 } from "@/lib/receipt-store";
 import { isReadableText } from "@/lib/receipt-upload";
 import { uploadLimitToolMessage } from "@/lib/receipt-upload-limit";
+import type { BankRecord } from "@/lib/types";
 
 /*
  * Receipts the AI sends from email: what it read off them, plus a copy to
@@ -531,6 +533,17 @@ async function readableCopy(
   };
 }
 
+/** The bank's record of a charge, for an AI app. */
+export const bankRecordData = (r: BankRecord) => ({
+  bank: r.bank,
+  account: r.account,
+  last_four: r.mask,
+  date: r.date,
+  listed_as: r.name,
+  merchant: r.merchant,
+  amount: dollars(r.amountCents),
+});
+
 const fieldsData = (fields: ScannedFields) => ({
   merchant: fields.merchant ?? null,
   purchased_on: fields.purchasedOn ?? null,
@@ -554,6 +567,19 @@ export async function readSavedReceiptFor(
   const saved = input.expense_id
     ? await selectExpenseSavedReceipt(caller.userId, input.expense_id)
     : await selectPendingSavedReceipt(caller.userId, String(input.pending_id));
+  const record =
+    !saved && input.expense_id
+      ? (await selectExpenseById(caller.userId, input.expense_id))?.bankRecord
+      : null;
+  if (record) {
+    return {
+      summary: `No receipt yet, only the bank's record: ${record.name}, ${formatMoney(record.amountCents)} on ${record.date} (${record.bank}). When you find the real receipt, attach it with attach_receipt and this expense_id; it takes the bank record's place.`,
+      data: {
+        receipt_kind: "bank_record",
+        bank_record: bankRecordData(record),
+      },
+    };
+  }
   if (!saved) {
     return {
       summary:
@@ -600,6 +626,14 @@ export async function readSavedReceiptFor(
     return {
       summary: `This ${receiptKindLabel(saved.kind)} has no file that can be read (only a PDF, photo, email or text file can be).`,
       data: { ...data, read: "unreadable" },
+    };
+  }
+  if (!(await canReadReceiptsOf(caller.userId))) {
+    return {
+      summary:
+        "Reading a receipt's file with AI needs a paid Budget plan that includes it (the user can see them on Budget's Plans page). The saved details are still here.",
+      data: { ...data, read: "not_in_plan" },
+      isError: true,
     };
   }
   const claim = await claimReceiptScan(caller.userId);

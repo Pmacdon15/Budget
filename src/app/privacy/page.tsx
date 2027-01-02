@@ -22,7 +22,7 @@ export default function PrivacyPage() {
       title="Privacy Policy"
       intro={
         <>
-          <p className="text-sm">Last updated: December 13, 2026</p>
+          <p className="text-sm">Last updated: January 2, 2027</p>
           <p>
             Budget is a personal budgeting app at budget.patmac.ca. Your data is
             used only to run Budget for you. We don’t sell your data, and we
@@ -52,6 +52,13 @@ export default function PrivacyPage() {
             you scan or upload, copies of bill and receipt emails (with scripts
             and remote images removed), the details read from them, and
             statement PDFs saved with your accounts.
+          </li>
+          <li>
+            <strong>Bank data, if you link a bank.</strong> The accounts you
+            pick, with their names, last digits, balances and limits, and up to
+            two years of their transactions. Your bank password goes to Plaid,
+            never to Budget. Budget keeps a key from Plaid that can only read
+            those accounts, encrypted.
           </li>
           <li>
             <strong>API keys.</strong> If you create one for an AI app, we keep
@@ -94,7 +101,8 @@ export default function PrivacyPage() {
           <li>
             Data you send through it is stored the same way as data you enter
             yourself. Expenses, income and new accounts it adds wait on your
-            Review list until you approve them.
+            Review list until you approve them, or until your linked bank
+            reports the same charge.
           </li>
           <li>
             Budget never reads your email. If your assistant reads it to find
@@ -130,6 +138,21 @@ export default function PrivacyPage() {
             date and amounts.
           </li>
           <li>
+            <strong>Plaid</strong>, only if you link a bank, to sign you in to
+            it and pass Budget your balances and transactions, under{" "}
+            <a
+              href="https://plaid.com/legal/#end-user-privacy-policy"
+              className={DOC_LINK}
+            >
+              Plaid’s End User Privacy Policy
+            </a>
+            . Budget gives Plaid your account ID, not your name or email.
+          </li>
+          <li>
+            <strong>Stripe</strong>, through Clerk, for payments if you choose a
+            paid plan. Budget never sees your card number.
+          </li>
+          <li>
             <strong>Sentry</strong> for error reports.
           </li>
         </ul>
@@ -142,6 +165,13 @@ export default function PrivacyPage() {
             You can edit or delete what you’ve entered at any time. Receipt
             photos you scan but never save with an expense are deleted
             automatically after a day.
+          </li>
+          <li>
+            Disconnecting a bank on the Accounts page stops Budget’s access and
+            deletes its key. What was already imported stays until you delete
+            it. Ending the plan that includes it only pauses it: Budget stops
+            importing but keeps the key, so it can carry on if you come back.
+            Disconnect it to end the access.
           </li>
           <li>
             To have your account and all of its data deleted, email{" "}

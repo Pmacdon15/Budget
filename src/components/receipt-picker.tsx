@@ -43,6 +43,7 @@ export async function scanReceipt(photo: Blob): Promise<ScanResponse> {
     recognised: Boolean(json.recognised),
     fields: json.fields ?? {},
     ...(json.unavailable ? { unavailable: true } : {}),
+    ...(json.notInPlan ? { notInPlan: true } : {}),
   };
 }
 

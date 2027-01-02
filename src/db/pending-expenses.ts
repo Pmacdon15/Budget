@@ -1,6 +1,7 @@
 import "server-only";
 import { db, type Row } from "@/db/client";
 import type { ReplacedFiles } from "@/db/receipt-files";
+import { MATCH_WINDOW_DAYS } from "@/lib/bank-feed";
 import {
   accountIdFromRow,
   CASH_LABEL,
@@ -184,7 +185,11 @@ export async function selectDuplicateMatch(
       select 'expense' as kind, min(e.id::text) as id,
              min(e.description) as description, max(e.created_at) as created_at
       from expenses e
-      where e.user_id = ${userId} and e.spent_on = ${spentOn}
+      where e.user_id = ${userId}
+        -- A bank dates a charge the day it posts, so those count a few days off.
+        and (e.spent_on = ${spentOn}
+             or (e.bank_transaction_id is not null
+                 and abs(e.spent_on - ${spentOn}::date) <= ${MATCH_WINDOW_DAYS}))
       group by coalesce(e.receipt_id, e.id)
       having sum(e.amount_cents) = ${amountCents}
       union all
@@ -266,7 +271,8 @@ export async function approvePendingExpense(
       where id = ${id} and user_id = ${userId}
       returning user_id, spent_on, to_char(spent_on, 'YYYY-MM') as month,
                 description, merchant, category, amount_cents, unpaid, paid_at,
-                paid_on, receipt, fixed_item_id, is_subscription
+                paid_on, receipt, fixed_item_id, is_subscription,
+                bank_transaction_id
     ),
     bill as (
       select f.id
@@ -314,11 +320,12 @@ export async function approvePendingExpense(
     saved as (
       insert into expenses (user_id, month, spent_on, description, category,
                             amount_cents, unpaid, paid_at, paid_on, receipt_id,
-                            fixed_item_id, account_id, paid_cash)
+                            fixed_item_id, account_id, paid_cash,
+                            bank_transaction_id)
       select user_id, month, spent_on, description, category, amount_cents,
              unpaid, paid_at, paid_on, (select id from saved_receipt limit 1),
              coalesce((select id from bill), (select id from new_bill)),
-             ${paid.accountId}::uuid, ${paid.paidCash}
+             ${paid.accountId}::uuid, ${paid.paidCash}, bank_transaction_id
       from taken
       returning id, user_id, month, spent_on, unpaid, paid_on, amount_cents,
                 fixed_item_id
