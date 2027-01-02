@@ -794,18 +794,28 @@ export async function selectWaitingDeposits(userId: string) {
   }));
 }
 
-/** Who paid the user lately, newest first, and whether it was take-home. */
+/**
+ * Who paid the user lately, newest first, and whether it was take-home. A
+ * deposit recorded as a transfer between their accounts wasn't.
+ */
 export async function selectPayerChoices(
   userId: string,
   limit: number,
 ): Promise<PayerChoice[]> {
   const rows = await db()`
-    select i.payer, t.merchant, t.name,
-           i.split_bill_id is null and i.split_expense_id is null as take_home
-    from income i
-    left join bank_transactions t on t.id = i.bank_transaction_id
-    where i.user_id = ${userId} and (i.payer is not null or t.id is not null)
-    order by i.received_on desc nulls last, i.created_at desc, i.id
+    select * from (
+      select i.payer, t.merchant, t.name, i.received_on, i.created_at, i.id,
+             i.split_bill_id is null and i.split_expense_id is null as take_home
+      from income i
+      left join bank_transactions t on t.id = i.bank_transaction_id
+      where i.user_id = ${userId} and (i.payer is not null or t.id is not null)
+      union all
+      select null, t.merchant, t.name, t.posted_on, a.created_at, a.id, false
+      from account_transfers a
+      join bank_transactions t on t.id = a.to_bank_transaction_id
+      where a.user_id = ${userId}
+    ) paid
+    order by received_on desc nulls last, created_at desc, id
     limit ${limit}
   `;
   return rows.map((r) => ({

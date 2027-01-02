@@ -8,6 +8,7 @@ import { renderWithQuery } from "../../helpers/render-with-query";
 
 vi.mock("@/actions/pending-income", () => ({
   approvePendingIncome: vi.fn(),
+  approvePendingIncomeAsTransfer: vi.fn(),
   approvePendingIncomeForExpense: vi.fn(),
   rejectPendingIncome: vi.fn(),
 }));

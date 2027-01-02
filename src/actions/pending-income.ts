@@ -3,6 +3,10 @@
 import { runAction } from "@/actions/run-action";
 import * as dal from "@/dal/pending-income";
 import { idSchema } from "@/lib/schemas";
+import {
+  type TransferSource,
+  transferSourceSchema,
+} from "@/lib/transfer-matching";
 
 /**
  * Saves the income as take-home for its month, with its receipt, or, with
@@ -29,6 +33,19 @@ export async function approvePendingIncomeForExpense(
     await dal.approveIncomeForExpense(
       idSchema.parse(id),
       idSchema.parse(expenseId),
+    );
+  });
+}
+
+/** Saves the income as a transfer from another of the user's accounts. */
+export async function approvePendingIncomeAsTransfer(
+  id: string,
+  source: TransferSource,
+) {
+  return runAction(async () => {
+    await dal.approveIncomeAsTransfer(
+      idSchema.parse(id),
+      transferSourceSchema.parse(source),
     );
   });
 }
