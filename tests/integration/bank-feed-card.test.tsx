@@ -24,7 +24,7 @@ describe("linked banks on the Accounts page", () => {
   });
 
   it("shows each bank, its accounts and what came of each charge", async () => {
-    billing.features.set("user_a", ["bank_feed"]);
+    billing.features.set("user_a", ["banks_3"]);
     expect(await page()).toContain("Link a bank");
     const date = new Date().toISOString().slice(0, 10);
     plaid.banks.set("bmo", {
@@ -36,7 +36,7 @@ describe("linked banks on the Accounts page", () => {
     });
     await syncBanks(await finishLink("public-bmo"));
     const text = await page();
-    expect(text).toContain("1 of 5 banks linked");
+    expect(text).toContain("1 of 3 banks linked");
     expect(text).toContain("••5055");
     expect(text).toContain("Choose an account to start importing.");
     expect(text).toContain("Not imported yet");

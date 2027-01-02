@@ -6,7 +6,7 @@ export const metadata = { title: "Plans" };
 /*
  * Clerk draws the plans, the current one marked, and handles checkout. What
  * each plan costs and includes is set in the Clerk dashboard; linked banks
- * come with any plan that has the `bank_feed` feature.
+ * come with a plan that has the feature banks_1, banks_3 or banks_5.
  */
 export default function PlansPage() {
   return (

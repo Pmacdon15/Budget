@@ -105,7 +105,7 @@ const pendingCount = async () =>
 beforeEach(async () => {
   usePlaid();
   afterTasks.length = 0;
-  billing.features.set(USER, ["bank_feed"]);
+  billing.features.set(USER, ["banks_5"]);
   await addAccounts();
 });
 
@@ -399,7 +399,7 @@ describe("who can link, and how many", () => {
     await expect(startLink(null)).rejects.toThrow(/paid plan/);
     await expect(finishLink("public-td")).rejects.toThrow(/paid plan/);
     expect(plaid.calls).toHaveLength(0);
-    expect(await getBankFeed()).toMatchObject({ entitled: false });
+    expect(await getBankFeed()).toMatchObject({ limit: 0 });
   });
 
   it("asks for two years, and stops at five banks, removing the sixth at Plaid", async () => {
@@ -417,10 +417,29 @@ describe("who can link, and how many", () => {
       });
       const linking = finishLink(`public-b${i}`);
       if (i <= 5) await linking;
-      else await expect(linking).rejects.toThrow(/up to 5/);
+      else await expect(linking).rejects.toThrow(/includes 5 banks/);
     }
     expect(plaid.banks.get("b6")?.removed).toBe(true);
-    await expect(startLink(null)).rejects.toThrow(/up to 5/);
+    await expect(startLink(null)).rejects.toThrow(/includes 5 banks/);
+  });
+
+  it.each([
+    ["banks_1", 1],
+    ["banks_3", 3],
+  ])("%s allows %i", async (feature, limit) => {
+    billing.features.set(USER, [feature]);
+    for (let i = 1; i <= limit + 1; i++) {
+      plaid.banks.set(`b${i}`, {
+        ...td([]),
+        institution_id: `ins_${i}`,
+        accounts: [chequing(`a${i}`, null, 1)],
+      });
+      const linking = finishLink(`public-b${i}`);
+      if (i <= limit) await linking;
+      else await expect(linking).rejects.toThrow(/Your plan includes/);
+    }
+    expect(plaid.banks.get(`b${limit + 1}`)?.removed).toBe(true);
+    expect((await getBankFeed())?.connections).toHaveLength(limit);
   });
 
   it("refuses the same login twice", async () => {
@@ -438,7 +457,7 @@ describe("who can link, and how many", () => {
     const [c] = await rows("select id, access_token_enc from bank_connections");
     expect(c?.access_token_enc).not.toContain("access-td");
     signInAs("user_b");
-    billing.features.set("user_b", ["bank_feed"]);
+    billing.features.set("user_b", ["banks_5"]);
     await expect(disconnectBank(String(c?.id))).rejects.toThrow(
       /no longer linked/,
     );
@@ -504,6 +523,31 @@ describe("keeping up", () => {
     expect(
       await rows("select status, access_token_enc from bank_connections"),
     ).toEqual([{ status: "disconnected", access_token_enc: null }]);
+  });
+
+  it("keeps the oldest banks after a move to a smaller plan", async () => {
+    for (const i of [1, 2, 3]) {
+      plaid.banks.set(`b${i}`, {
+        ...td([]),
+        institution_id: `ins_${i}`,
+        accounts: [chequing(`a${i}`, null, 1)],
+      });
+      await finishLink(`public-b${i}`);
+      await rows(
+        "update bank_connections set created_at = now() - $1::int * interval '1 day' where item_id = $2",
+        [10 - i, `item-b${i}`],
+      );
+    }
+    billing.features.set(USER, ["banks_1"]);
+    expect(await (await runCron()).json()).toMatchObject({
+      disconnected: 2,
+      synced: 1,
+    });
+    expect([1, 2, 3].map((i) => plaid.banks.get(`b${i}`)?.removed)).toEqual([
+      undefined,
+      true,
+      true,
+    ]);
   });
 
   it("refuses the daily job without its secret", async () => {

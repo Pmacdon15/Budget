@@ -29,11 +29,28 @@ import { monthOfDate } from "@/lib/month";
  *    paying the user back.
  */
 
-/** The Clerk feature that unlocks linking a bank. Attach it to a paid plan. */
-export const BANK_FEED_FEATURE = "bank_feed";
+/**
+ * The Clerk features that unlock linking banks, and how many each allows.
+ * Plaid bills for every linked bank, so each goes on a plan priced for it.
+ */
+const BANK_FEATURES = [
+  { feature: "banks_1", banks: 1 },
+  { feature: "banks_3", banks: 3 },
+  { feature: "banks_5", banks: 5 },
+];
 
-/** Plaid bills for each connected bank, so one subscriber can link this many. */
-export const MAX_BANK_CONNECTIONS = 5;
+/** What the biggest plan allows. */
+export const MAX_BANKS = Math.max(...BANK_FEATURES.map((f) => f.banks));
+
+/** How many banks someone may link: the most any of their features allows. */
+export const bankLimit = (has: (feature: string) => boolean) =>
+  Math.max(
+    0,
+    ...BANK_FEATURES.filter((f) => has(f.feature)).map((f) => f.banks),
+  );
+
+/** "1 bank", "3 banks". */
+export const countBanks = (n: number) => `${n} ${n === 1 ? "bank" : "banks"}`;
 
 /** The most history Plaid can ask a bank for, in days (24 months). */
 export const HISTORY_DAYS = 730;

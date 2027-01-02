@@ -15,7 +15,8 @@ import { isDebtType } from "@/lib/accounts";
 import {
   type BankConnection,
   canImport,
-  MAX_BANK_CONNECTIONS,
+  countBanks,
+  MAX_BANKS,
   OUTCOME_LABELS,
 } from "@/lib/bank-feed";
 import { formatMoney } from "@/lib/money";
@@ -61,7 +62,10 @@ export async function BankFeedCard({ month }: { month: Promise<string> }) {
   await month;
   const feed = await getBankFeed();
   if (!feed) return null;
-  const { entitled, connections, activity, syncing } = feed;
+  const { limit, connections, activity, syncing } = feed;
+
+  const entitled = limit > 0;
+  const extra = connections.length - limit;
 
   if (!entitled && connections.length === 0) {
     return (
@@ -90,17 +94,27 @@ export async function BankFeedCard({ month }: { month: Promise<string> }) {
         <CardDescription>
           {connections.length === 0
             ? "Charges go straight into your expenses. Receipts attach to them later."
-            : `${connections.length} of ${MAX_BANK_CONNECTIONS} banks linked.`}
+            : entitled
+              ? `${connections.length} of ${countBanks(limit)} linked.`
+              : `${countBanks(connections.length)} linked.`}
         </CardDescription>
         {entitled ? (
           <div className="mt-2 flex flex-wrap gap-2">
-            {connections.length < MAX_BANK_CONNECTIONS ? (
+            {extra < 0 ? (
               <LinkBankButton
                 label={connections.length ? "Link another bank" : undefined}
               />
             ) : null}
             {connections.length > 0 ? (
               <SyncNowButton syncing={syncing} />
+            ) : null}
+            {limit < MAX_BANKS && extra >= 0 ? (
+              <Link
+                href="/plans"
+                className={buttonVariants({ variant: "outline" })}
+              >
+                Get more banks
+              </Link>
             ) : null}
           </div>
         ) : (
@@ -112,6 +126,13 @@ export async function BankFeedCard({ month }: { month: Promise<string> }) {
             </Link>
           </p>
         )}
+        {entitled && extra > 0 ? (
+          <p className="mt-2 text-sm">
+            Your plan includes {countBanks(limit)}. Disconnect{" "}
+            {countBanks(extra)} of your choice today, or the newest will be
+            disconnected. What was imported stays.
+          </p>
+        ) : null}
       </CardHeader>
       <CardContent className="grid gap-6">
         {syncing ? <RefreshWhileSyncing /> : null}

@@ -1,16 +1,17 @@
 import "server-only";
 import { auth, clerkClient } from "@clerk/nextjs/server";
-import { BANK_FEED_FEATURE } from "@/lib/bank-feed";
+import { bankLimit } from "@/lib/bank-feed";
 
 /*
- * Who may link a bank: anyone whose Clerk plan includes the `bank_feed`
- * feature. Which plan that is gets decided in the Clerk dashboard, not here.
+ * How many banks someone may link: their Clerk plan has the feature banks_1,
+ * banks_3 or banks_5, or none. Which plan has which, and its price, is
+ * decided in the Clerk dashboard, not here.
  */
 
-/** Whether the signed-in user's plan includes linked banks. */
-export async function hasBankFeed(): Promise<boolean> {
+/** How many banks the signed-in user's plan allows. 0 without one. */
+export async function currentBankLimit(): Promise<number> {
   const { has } = await auth();
-  return has?.({ feature: BANK_FEED_FEATURE }) ?? false;
+  return bankLimit((feature) => has?.({ feature }) ?? false);
 }
 
 const status = (error: unknown) =>
@@ -23,10 +24,10 @@ const status = (error: unknown) =>
  * Clerk couldn't answer: nobody is disconnected over an outage. A plan that
  * was cancelled still counts until the period that was paid for ends.
  */
-export async function bankFeedAccess(
+export async function bankLimitOf(
   userId: string,
   now = Date.now(),
-): Promise<"yes" | "no" | "deleted" | "unknown"> {
+): Promise<number | "deleted" | "unknown"> {
   const clerk = await clerkClient();
   try {
     await clerk.users.getUser(userId);
@@ -36,14 +37,15 @@ export async function bankFeedAccess(
   try {
     const { subscriptionItems } =
       await clerk.billing.getUserBillingSubscription(userId);
-    const paid = subscriptionItems.some(
+    const paid = subscriptionItems.filter(
       (item) =>
-        item.plan?.features?.some((f) => f.slug === BANK_FEED_FEATURE) &&
-        (item.status === "active" ||
-          item.status === "past_due" ||
-          (item.status === "canceled" && (item.periodEnd ?? 0) > now)),
+        item.status === "active" ||
+        item.status === "past_due" ||
+        (item.status === "canceled" && (item.periodEnd ?? 0) > now),
     );
-    return paid ? "yes" : "no";
+    return bankLimit((feature) =>
+      paid.some((item) => item.plan?.features?.some((f) => f.slug === feature)),
+    );
   } catch (error) {
     console.error("reading a subscription from Clerk failed", status(error));
     return "unknown";

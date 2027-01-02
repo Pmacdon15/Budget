@@ -35,6 +35,8 @@ export type ConnectionRow = {
   webhookUrl: string | null;
   institutionId: string | null;
   institutionName: string;
+  /** When it was linked, in milliseconds. */
+  createdAt: number;
 };
 
 const toConnectionRow = (r: Row): ConnectionRow => ({
@@ -46,6 +48,7 @@ const toConnectionRow = (r: Row): ConnectionRow => ({
   webhookUrl: r.webhook_url ?? null,
   institutionId: r.institution_id ?? null,
   institutionName: String(r.institution_name),
+  createdAt: new Date(r.created_at).getTime(),
 });
 
 /** Connections still live at Plaid: one user's, one by id or Item, or all. */
@@ -55,7 +58,7 @@ export async function selectLiveConnections(
 ): Promise<ConnectionRow[]> {
   const rows = await db()`
     select id, user_id, item_id, access_token_enc, sync_cursor, webhook_url,
-           institution_id, institution_name
+           institution_id, institution_name, created_at
     from bank_connections
     where environment = ${environment} and status <> 'disconnected'
       and access_token_enc is not null
@@ -69,8 +72,8 @@ export async function selectLiveConnections(
 }
 
 /**
- * Saves a new connection, unless the user already has `max`, or made twice
- * that in the last 30 days: Plaid charges for each one's month even when it's
+ * Saves a new connection, unless the user already has `max`, or made five
+ * more than that in the last 30 days: Plaid charges for each one's month even when it's
  * removed right away. Null when they did.
  */
 export async function insertConnection(
@@ -99,7 +102,7 @@ export async function insertConnection(
       and (select count(*) from bank_connections
            where user_id = ${values.userId}
              and environment = ${values.environment}
-             and created_at > now() - interval '30 days') < ${max * 2}
+             and created_at > now() - interval '30 days') < ${max + 5}
     returning id
   `;
   return row ? String(row.id) : null;
