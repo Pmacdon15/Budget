@@ -16,7 +16,10 @@ import type { MonthTotals } from "@/lib/types";
 const config = {
   income: { label: "Take-home", color: "oklch(0.65 0.15 160)" },
   rolling: { label: "3-month average", color: "var(--muted-foreground)" },
-  expected: { label: "Expected", color: "oklch(0.7 0.14 250)" },
+  expected: {
+    label: "Expected",
+    theme: { light: "oklch(0.55 0.22 262)", dark: "oklch(0.75 0.15 245)" },
+  },
 } satisfies ChartConfig;
 
 /**
@@ -112,13 +115,14 @@ export function IncomeTrendChart({
           dot={false}
           connectNulls
         />
+        {/* Wide dashes over the green line: both stay visible where they overlap. */}
         {showExpected ? (
           <Line
             dataKey="expected"
             type="monotone"
             stroke="var(--color-expected)"
-            strokeWidth={1.5}
-            strokeDasharray="2 3"
+            strokeWidth={3}
+            strokeDasharray="6 6"
             dot={false}
           />
         ) : null}

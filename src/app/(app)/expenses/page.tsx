@@ -43,12 +43,14 @@ import { SEARCH_RESULT_LIMIT, searchExpenses } from "@/dal/expense-search";
 import { getMonthOverview } from "@/dal/overview";
 import { billShares } from "@/lib/budget";
 import { categoryColor, categoryLabel } from "@/lib/categories";
+import { MAX_PAST_MONTHS } from "@/lib/category-comparison";
 import { formatMoney } from "@/lib/money";
 import { monthLabel } from "@/lib/month";
 import {
   type BreakdownView,
   billsMatching,
   breakdownViewFrom,
+  compareFrom,
 } from "@/lib/schemas/category-filter";
 import {
   type ExpenseSearch,
@@ -60,6 +62,9 @@ import { existingBill } from "@/lib/subscription-candidates";
 import type { FixedItem } from "@/lib/types";
 
 export const metadata = { title: "Spending" };
+
+/** This month, plus the earlier ones the category chart can compare with. */
+const HISTORY_MONTHS = MAX_PAST_MONTHS + 1;
 
 /*
  * Not async: the heading is in the static shell. The month name, the buttons
@@ -73,6 +78,7 @@ export default function ExpensesPage({
   const month = monthFrom(searchParams);
   const search = expenseSearchFrom(searchParams);
   const view = breakdownViewFrom(searchParams, "spending");
+  const compare = compareFrom(searchParams);
 
   return (
     <>
@@ -114,11 +120,15 @@ export default function ExpensesPage({
       </Suspense>
 
       <Suspense fallback={<SplitCardsSkeleton />}>
-        <Expenses month={month} search={search} view={view} />
+        <Expenses month={month} search={search} view={view} compare={compare} />
       </Suspense>
 
       {/* historyMonths matches the list above, so both share one overview read. */}
-      <CategoryBudgetsCard month={month} historyMonths={2} className="mt-4" />
+      <CategoryBudgetsCard
+        month={month}
+        historyMonths={HISTORY_MONTHS}
+        className="mt-4"
+      />
     </>
   );
 }
@@ -127,15 +137,18 @@ async function Expenses({
   month: monthPromise,
   search: searchPromise,
   view: viewPromise,
+  compare: comparePromise,
 }: {
   month: Promise<string>;
   search: Promise<ExpenseSearch>;
   view: Promise<BreakdownView>;
+  compare: Promise<number>;
 }) {
-  const [month, search, view] = await Promise.all([
+  const [month, search, view, compare] = await Promise.all([
     monthPromise,
     searchPromise,
     viewPromise,
+    comparePromise,
   ]);
   const searching = isSearching(search);
   // The list follows the chart's view. Bills belong to one month, so a search
@@ -143,10 +156,18 @@ async function Expenses({
   const listView = search.allMonths ? "spending" : view;
   const billsOnly = listView === "fixed";
   const [
-    { expenses, current, previous, fixedItems, categories, income },
+    {
+      expenses,
+      current,
+      previous,
+      fixedItems,
+      categories,
+      pastCategories,
+      income,
+    },
     matches,
   ] = await Promise.all([
-    getMonthOverview(month, 2),
+    getMonthOverview(month, HISTORY_MONTHS),
     searching && !billsOnly ? searchExpenses(month, search) : null,
   ]);
   const shown = billsOnly ? [] : (matches ?? expenses);
@@ -159,6 +180,8 @@ async function Expenses({
   const chart = (
     <CategoryBreakdownCard
       categories={categories}
+      past={pastCategories}
+      compare={compare}
       view={view}
       category={search.category}
       className="lg:col-span-2"

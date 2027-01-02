@@ -11,12 +11,21 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { compareCategories, MAX_PAST_MONTHS } from "@/lib/category-comparison";
+import { monthLabel } from "@/lib/month";
 import {
   type BreakdownView,
   breakdownViewQuery,
+  compareQuery,
 } from "@/lib/schemas/category-filter";
-import type { CategoryTotal } from "@/lib/types";
+import type { CategoryTotal, PastMonthCategories } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+/** 0 (off) up to the most months there are to compare with. */
+const PAST_MONTH_CHOICES = Array.from(
+  { length: MAX_PAST_MONTHS + 1 },
+  (_, n) => n,
+);
 
 const DESCRIPTIONS: Record<BreakdownView, string> = {
   spending: "Spending only — fixed bills not included.",
@@ -53,20 +62,26 @@ export function categoriesFor(
 /**
  * "By category" with a toggle between spending, fixed bills, or both.
  * `categories` holds both parts for each category (from the month overview).
- * The view and the clicked bar live in the URL; `view` and `category` are what
- * the page read from it.
+ * With `past` (oldest first), a second toggle marks each bar with the average
+ * of the last 1 to 3 of those months. Both choices and the clicked bar live in
+ * the URL; `view`, `compare` and `category` are what the page read from it.
  */
 export function CategoryBreakdownCard({
   categories,
+  past = [],
   defaultView = "spending",
   view: urlView = defaultView,
+  compare = 0,
   category = null,
   className,
 }: {
   categories: CategoryTotal[];
+  past?: PastMonthCategories[];
   /** The page's own view, left out of the URL. */
   defaultView?: BreakdownView;
   view?: BreakdownView;
+  /** How many past months to average; 0 is off. */
+  compare?: number;
   category?: string | null;
   className?: string;
 }) {
@@ -74,15 +89,33 @@ export function CategoryBreakdownCard({
   const pathname = usePathname();
   const [, startTransition] = useTransition();
   const [view, setView] = useOptimistic(urlView);
-  const shown = categoriesFor(categories, view);
+  const [pastMonths, setPastMonths] = useOptimistic(compare);
+  const current = categoriesFor(categories, view);
+  const comparison =
+    pastMonths > 0
+      ? compareCategories(
+          current,
+          past.slice(-pastMonths).map((p) => ({
+            month: p.month,
+            categories: categoriesFor(p.categories, view),
+          })),
+        )
+      : null;
+  const shown = comparison?.categories ?? current;
+  const choices = past.length;
 
-  const changeView = (next: BreakdownView) => {
-    const qs = breakdownViewQuery(window.location.search, next, defaultView);
+  const go = (qs: string) =>
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  const changeView = (next: BreakdownView) =>
     startTransition(() => {
       setView(next);
-      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      go(breakdownViewQuery(window.location.search, next, defaultView));
     });
-  };
+  const changeCompare = (next: number) =>
+    startTransition(() => {
+      setPastMonths(next);
+      go(compareQuery(window.location.search, next));
+    });
 
   return (
     <Card className={cn(className)}>
@@ -100,6 +133,24 @@ export function CategoryBreakdownCard({
             <TabsTrigger value="both">Both</TabsTrigger>
           </TabsList>
         </Tabs>
+        {choices > 0 ? (
+          <Tabs
+            value={pastMonths}
+            onValueChange={(v) => changeCompare(Number(v))}
+            className="mt-1 flex-row! items-center"
+          >
+            <span className="text-muted-foreground text-sm">
+              Compare with past months
+            </span>
+            <TabsList aria-label="Past months to compare with">
+              {PAST_MONTH_CHOICES.filter((n) => n <= choices).map((n) => (
+                <TabsTrigger key={n} value={n} className="min-w-7">
+                  {n}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        ) : null}
       </CardHeader>
       <CardContent>
         {shown.length === 0 ? (
@@ -110,10 +161,30 @@ export function CategoryBreakdownCard({
           <CategoryFilterBars
             categories={shown}
             stacked={view === "both"}
+            compared={Boolean(comparison?.months.length)}
             category={category}
           />
         )}
+        {comparison ? <ComparisonKey months={comparison.months} /> : null}
       </CardContent>
     </Card>
+  );
+}
+
+/** Says what the line across each bar stands for. */
+function ComparisonKey({ months }: { months: string[] }) {
+  if (months.length === 0) {
+    return (
+      <p className="mt-3 text-muted-foreground text-xs">
+        Nothing recorded in those months to compare with.
+      </p>
+    );
+  }
+  const names = months.map((m) => monthLabel(m, "short")).join(", ");
+  return (
+    <p className="mt-3 flex items-center gap-2 text-muted-foreground text-xs">
+      <span aria-hidden className="h-4 w-0.5 shrink-0 bg-foreground" />
+      {months.length === 1 ? names : `Average of ${names}`}
+    </p>
   );
 }

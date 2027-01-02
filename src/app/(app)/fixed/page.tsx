@@ -43,12 +43,14 @@ import {
 import { summarizeBillsPaid } from "@/lib/bill-payments";
 import { type BillShare, billShares, expenseCost } from "@/lib/budget";
 import { categoryColor, categoryLabel } from "@/lib/categories";
+import { MAX_PAST_MONTHS } from "@/lib/category-comparison";
 import { formatMoney } from "@/lib/money";
 import { monthLabel } from "@/lib/month";
 import {
   type BreakdownView,
   breakdownViewFrom,
   categoryFrom,
+  compareFrom,
 } from "@/lib/schemas/category-filter";
 import { monthFrom, type SearchParams } from "@/lib/search-params";
 import { existingBill } from "@/lib/subscription-candidates";
@@ -68,6 +70,7 @@ export default function FixedPage({
   const month = monthFrom(searchParams);
   const category = categoryFrom(searchParams);
   const view = breakdownViewFrom(searchParams, "fixed");
+  const compare = compareFrom(searchParams);
 
   return (
     <>
@@ -98,7 +101,12 @@ export default function FixedPage({
       </PageHeader>
 
       <Suspense fallback={<SplitCardsSkeleton />}>
-        <FixedBills month={month} category={category} view={view} />
+        <FixedBills
+          month={month}
+          category={category}
+          view={view}
+          compare={compare}
+        />
       </Suspense>
     </>
   );
@@ -108,22 +116,28 @@ async function FixedBills({
   month: monthPromise,
   category: categoryPromise,
   view: viewPromise,
+  compare: comparePromise,
 }: {
   month: Promise<string>;
   category: Promise<string | null>;
   view: Promise<BreakdownView>;
+  compare: Promise<number>;
 }) {
-  const [month, category, view] = await Promise.all([
+  const [month, category, view, compare] = await Promise.all([
     monthPromise,
     categoryPromise,
     viewPromise,
+    comparePromise,
   ]);
-  const [{ fixedItems, expenses, categories, income }, paidIds, billReceipts] =
-    await Promise.all([
-      getMonthOverview(month, 1),
-      getPaidBillIds(month),
-      getBillReceipts(month),
-    ]);
+  const [
+    { fixedItems, expenses, categories, pastCategories, income },
+    paidIds,
+    billReceipts,
+  ] = await Promise.all([
+    getMonthOverview(month, MAX_PAST_MONTHS + 1),
+    getPaidBillIds(month),
+    getBillReceipts(month),
+  ]);
   const active = fixedItems.toSorted((a, b) => b.amountCents - a.amountCents);
   // Split bills count only the user's part: what the other person pays (or
   // sent) is taken off, as in every other total.
@@ -143,6 +157,8 @@ async function FixedBills({
   const chart = (
     <CategoryBreakdownCard
       categories={categories}
+      past={pastCategories}
+      compare={compare}
       defaultView="fixed"
       view={view}
       category={category}

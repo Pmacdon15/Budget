@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CATEGORY_NAMES } from "@/lib/categories";
+import { MAX_PAST_MONTHS } from "@/lib/category-comparison";
 import {
   type ExpenseSearch,
   expenseSearchQuery,
@@ -8,8 +9,8 @@ import type { SearchParams } from "@/lib/search-params";
 import type { FixedItem } from "@/lib/types";
 
 /*
- * What the "By category" charts keep in the URL: the chosen view (`?view=`)
- * and the bar that was clicked (`?category=`, the same parameter the Spending
+ * What the "By category" charts keep in the URL: the chosen view
+ * (`?view=`), how many past months to compare with (`?compare=`) and the bar that was clicked (`?category=`, the same parameter the Spending
  * search uses). A bad value is dropped, as in the search.
  */
 
@@ -27,6 +28,16 @@ const categorySchema = z.preprocess(
   first,
   z.enum(CATEGORY_NAMES).nullable().catch(null),
 );
+
+const compareSchema = z.preprocess(
+  first,
+  z.coerce.number().int().min(0).max(MAX_PAST_MONTHS).catch(0),
+);
+
+/** How many past months to compare with. Await it inside `<Suspense>`. */
+export async function compareFrom(searchParams: SearchParams) {
+  return compareSchema.parse((await searchParams).compare ?? 0);
+}
 
 /** The view, or the page's own default. Await it inside `<Suspense>`. */
 export async function breakdownViewFrom(
@@ -50,6 +61,17 @@ export function breakdownViewQuery(
   const next = new URLSearchParams(current);
   if (view === defaultView) next.delete("view");
   else next.set("view", view);
+  return next.toString();
+}
+
+/** The query string comparing with `months` past months; 0 is left out. */
+export function compareQuery(
+  current: URLSearchParams | string,
+  months: number,
+) {
+  const next = new URLSearchParams(current);
+  if (months === 0) next.delete("compare");
+  else next.set("compare", String(months));
   return next.toString();
 }
 

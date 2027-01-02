@@ -1,10 +1,9 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useOptimistic, useTransition } from "react";
+import { type ComponentProps, useOptimistic, useTransition } from "react";
 import { CategoryBars } from "@/components/charts/category-bars";
 import { categoryFilterQuery } from "@/lib/schemas/category-filter";
-import type { CategoryTotal } from "@/lib/types";
 
 /**
  * `CategoryBars` whose bars filter the page: clicking one puts its category in
@@ -13,10 +12,12 @@ import type { CategoryTotal } from "@/lib/types";
 export function CategoryFilterBars({
   categories,
   stacked,
+  compared,
   category,
-}: {
-  categories: CategoryTotal[];
-  stacked?: boolean;
+}: Pick<
+  ComponentProps<typeof CategoryBars>,
+  "categories" | "stacked" | "compared"
+> & {
   /** The category the page is filtered to, from the URL. */
   category: string | null;
 }) {
@@ -39,6 +40,7 @@ export function CategoryFilterBars({
     <CategoryBars
       categories={categories}
       stacked={stacked}
+      compared={compared}
       selected={selected}
       onSelect={onSelect}
     />

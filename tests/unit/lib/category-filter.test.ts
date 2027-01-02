@@ -5,6 +5,8 @@ import {
   breakdownViewQuery,
   categoryFilterQuery,
   categoryFrom,
+  compareFrom,
+  compareQuery,
 } from "@/lib/schemas/category-filter";
 import { EMPTY_SEARCH } from "@/lib/schemas/expense-search";
 import type { FixedItem } from "@/lib/types";
@@ -51,6 +53,22 @@ describe("writing the URL", () => {
       "q=gas",
     );
     expect(breakdownViewQuery("", "spending", "fixed")).toBe("view=spending");
+  });
+});
+
+describe("comparing with past months", () => {
+  it("reads 0 to 3 and treats anything else as off", async () => {
+    const read = (compare?: string) =>
+      compareFrom(Promise.resolve({ compare }));
+    expect(await read("2")).toBe(2);
+    expect(await read("9")).toBe(0);
+    expect(await read("x")).toBe(0);
+    expect(await read()).toBe(0);
+  });
+
+  it("leaves 0 out of the URL", () => {
+    expect(compareQuery("view=both", 3)).toBe("view=both&compare=3");
+    expect(compareQuery("view=both&compare=3", 0)).toBe("view=both");
   });
 });
 

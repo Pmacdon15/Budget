@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  categoryFromPlaid,
   type FeedContext,
   type FeedTransaction,
   planImport,
@@ -86,6 +87,22 @@ describe("planImport", () => {
       context({ memory: { "interac e transfer": "Housing" } }),
     );
     expect(action).toMatchObject({ category: "Other", guessed: true });
+  });
+});
+
+describe("categoryFromPlaid", () => {
+  it.each([
+    ["LOAN_PAYMENTS_STUDENT_LOAN_PAYMENT", "Student Loan"],
+    ["LOAN_PAYMENTS_CAR_PAYMENT", "Loan"],
+    ["LOAN_PAYMENTS_PERSONAL_LOAN_PAYMENT", "Loan"],
+    ["LOAN_PAYMENTS_OTHER_PAYMENT", "Loan"],
+    ["LOAN_PAYMENTS_MORTGAGE_PAYMENT", "Housing"],
+    ["LOAN_PAYMENTS_CREDIT_CARD_PAYMENT", "Debt"],
+    ["LOAN_PAYMENTS_LINE_OF_CREDIT_PAYMENT", "Debt"],
+    ["BANK_FEES_OVERDRAFT_FEES", "Debt"],
+    [null, "Other"],
+  ])("files %s under %s", (code, category) => {
+    expect(categoryFromPlaid(code)).toBe(category);
   });
 });
 

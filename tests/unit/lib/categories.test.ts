@@ -38,6 +38,13 @@ describe("spending categories", () => {
     );
   });
 
+  it("has a category for student loans and one for other loans", () => {
+    expect(categoryLabel("Student Loan")).toBe("Student Loan");
+    expect(categoryLabel("Loan")).toBe("Loan");
+    expect(isCategory("Student Loan")).toBe(true);
+    expect(isCategory("Loan")).toBe(true);
+  });
+
   it("describes every category for the receipt reader", () => {
     for (const category of CATEGORIES) {
       expect(category.hint.length).toBeGreaterThan(5);

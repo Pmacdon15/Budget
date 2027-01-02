@@ -132,7 +132,11 @@ const PLAID_CATEGORIES: [prefix: string, category: Category][] = [
   ["PERSONAL_CARE", "Personal"],
   ["ENTERTAINMENT", "Entertainment"],
   ["BANK_FEES", "Debt"],
-  ["LOAN_PAYMENTS", "Debt"],
+  ["LOAN_PAYMENTS_STUDENT_LOAN", "Student Loan"],
+  ["LOAN_PAYMENTS_MORTGAGE", "Housing"],
+  ["LOAN_PAYMENTS_CREDIT_CARD", "Debt"],
+  ["LOAN_PAYMENTS_LINE_OF_CREDIT", "Debt"],
+  ["LOAN_PAYMENTS", "Loan"],
 ];
 
 export function categoryFromPlaid(code: string | null): Category {

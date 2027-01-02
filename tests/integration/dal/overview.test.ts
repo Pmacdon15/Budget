@@ -41,6 +41,24 @@ describe("getMonthOverview", () => {
     expect(overview.expenses).toEqual([]);
   });
 
+  it("has category totals for up to 3 earlier months", async () => {
+    await spend("2026-06-30", 1_000);
+    await spend("2026-07-15", 2_000);
+    await spend("2026-09-30", 3_000, "Dining");
+
+    const { pastCategories } = await getMonthOverview("2026-10", 4);
+    expect(pastCategories.map((p) => p.month)).toEqual([
+      "2026-07",
+      "2026-08",
+      "2026-09",
+    ]);
+    expect(
+      pastCategories.map((p) =>
+        p.categories.map((c) => [c.category, c.totalCents]),
+      ),
+    ).toEqual([[["Groceries", 2_000]], [], [["Dining", 3_000]]]);
+  });
+
   it("totals the month and lists its items", async () => {
     await insertFixedItem("user_a", {
       name: "Rent",
