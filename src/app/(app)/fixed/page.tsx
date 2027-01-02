@@ -2,7 +2,7 @@ import { CalendarRange, Plus } from "lucide-react";
 import { Suspense } from "react";
 import { BillPaidToggle } from "@/components/bills/bill-paid-toggle";
 import { BillsPaidSummary } from "@/components/bills/bills-paid-summary";
-import { CategoryBars } from "@/components/charts/category-bars";
+import { CategoryBreakdownCard } from "@/components/charts/category-breakdown-card";
 import { EmptyState } from "@/components/empty-state";
 import { FixedItemActions } from "@/components/fixed-item-actions";
 import { FixedItemDialog } from "@/components/forms/fixed-item-dialog";
@@ -33,18 +33,24 @@ import {
 } from "@/components/ui/table";
 import { getPaidBillIds } from "@/dal/bill-payments";
 import { getFixedItems } from "@/dal/fixed-items";
-import { getIncomeForMonth } from "@/dal/income";
+import { getIncomeBetween } from "@/dal/income";
 import {
   type BillReceipt as BillReceiptRow,
   getBillReceipts,
 } from "@/dal/receipt-files";
 import { summarizeBillsPaid } from "@/lib/bill-payments";
-import { type BillShare, billShares, isActive } from "@/lib/budget";
+import {
+  type BillShare,
+  billShares,
+  categoryTotals,
+  isActive,
+} from "@/lib/budget";
 import { categoryColor, categoryLabel } from "@/lib/categories";
+import { MAX_PAST_MONTHS, pastCategoryTotals } from "@/lib/category-comparison";
 import { formatMoney } from "@/lib/money";
-import { monthLabel } from "@/lib/month";
+import { addMonths, monthLabel } from "@/lib/month";
 import { monthFrom, type SearchParams } from "@/lib/search-params";
-import type { CategoryTotal, FixedItem } from "@/lib/types";
+import type { FixedItem } from "@/lib/types";
 
 export const metadata = { title: "Fixed bills" };
 
@@ -100,7 +106,7 @@ async function FixedBills({ month: monthPromise }: { month: Promise<string> }) {
     getFixedItems(),
     getPaidBillIds(month),
     getBillReceipts(month),
-    getIncomeForMonth(month),
+    getIncomeBetween(addMonths(month, -MAX_PAST_MONTHS), month),
   ]);
   const active = all
     .filter((item) => isActive(item, month))
@@ -113,21 +119,8 @@ async function FixedBills({ month: monthPromise }: { month: Promise<string> }) {
   const total = active.reduce((sum, item) => sum + yours(item), 0);
   const paid = summarizeBillsPaid(active, paidIds);
 
-  const byCategory = new Map<string, CategoryTotal>();
-  for (const item of active) {
-    const entry = byCategory.get(item.category) ?? {
-      category: item.category,
-      fixedCents: 0,
-      variableCents: 0,
-      totalCents: 0,
-    };
-    entry.fixedCents += yours(item);
-    entry.totalCents += yours(item);
-    byCategory.set(item.category, entry);
-  }
-  const categories = [...byCategory.values()].sort(
-    (a, b) => b.totalCents - a.totalCents,
-  );
+  const categories = categoryTotals(month, all, [], income);
+  const past = pastCategoryTotals(month, MAX_PAST_MONTHS, all, [], income);
 
   return (
     <>
@@ -246,15 +239,12 @@ async function FixedBills({ month: monthPromise }: { month: Promise<string> }) {
               </Table>
             </CardContent>
           </Card>
-          <Card className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle>By category</CardTitle>
-              <CardDescription>Where your fixed costs go.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <CategoryBars categories={categories} />
-            </CardContent>
-          </Card>
+          <CategoryBreakdownCard
+            categories={categories}
+            past={past}
+            fixedOnly
+            className="lg:col-span-2"
+          />
         </div>
       )}
     </>

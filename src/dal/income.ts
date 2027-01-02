@@ -21,11 +21,11 @@ export const getLatestIncome = cache(async (): Promise<IncomeEntry | null> => {
   return selectLatestIncome(userId);
 });
 
-/** This month's take-home entries, including shares of split bills. */
-export const getIncomeForMonth = cache(
-  async (month: string): Promise<IncomeEntry[]> => {
+/** Take-home entries from month `from` to month `to`, including shares of split bills. */
+export const getIncomeBetween = cache(
+  async (from: string, to: string): Promise<IncomeEntry[]> => {
     const userId = await requireUserId();
-    return selectIncomeBetween(userId, month, month);
+    return selectIncomeBetween(userId, from, to);
   },
 );
 

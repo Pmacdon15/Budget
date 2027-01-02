@@ -43,6 +43,7 @@ import { SEARCH_RESULT_LIMIT, searchExpenses } from "@/dal/expense-search";
 import { getMonthOverview } from "@/dal/overview";
 import { expenseCost } from "@/lib/budget";
 import { categoryColor, categoryLabel } from "@/lib/categories";
+import { MAX_PAST_MONTHS } from "@/lib/category-comparison";
 import { CASH_LABEL, isCash } from "@/lib/expense-accounts";
 import { formatMoney } from "@/lib/money";
 import { monthLabel } from "@/lib/month";
@@ -56,6 +57,9 @@ import { monthFrom, type SearchParams } from "@/lib/search-params";
 import { existingBill } from "@/lib/subscription-candidates";
 
 export const metadata = { title: "Spending" };
+
+/** This month, plus the earlier ones the category chart can compare with. */
+const HISTORY_MONTHS = MAX_PAST_MONTHS + 1;
 
 /*
  * Not async: the heading is in the static shell. The month name, the buttons
@@ -113,7 +117,11 @@ export default function ExpensesPage({
       </Suspense>
 
       {/* historyMonths matches the list above, so both share one overview read. */}
-      <CategoryBudgetsCard month={month} historyMonths={2} className="mt-4" />
+      <CategoryBudgetsCard
+        month={month}
+        historyMonths={HISTORY_MONTHS}
+        className="mt-4"
+      />
     </>
   );
 }
@@ -127,11 +135,13 @@ async function Expenses({
 }) {
   const [month, search] = await Promise.all([monthPromise, searchPromise]);
   const searching = isSearching(search);
-  const [{ expenses, current, previous, fixedItems, categories }, matches] =
-    await Promise.all([
-      getMonthOverview(month, 2),
-      searching ? searchExpenses(month, search) : null,
-    ]);
+  const [
+    { expenses, current, previous, fixedItems, categories, pastCategories },
+    matches,
+  ] = await Promise.all([
+    getMonthOverview(month, HISTORY_MONTHS),
+    searching ? searchExpenses(month, search) : null,
+  ]);
   const shown = matches ?? expenses;
 
   return (
@@ -263,6 +273,7 @@ async function Expenses({
           </Card>
           <CategoryBreakdownCard
             categories={categories}
+            past={pastCategories}
             className="lg:col-span-2"
           />
         </div>

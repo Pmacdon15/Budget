@@ -7,6 +7,7 @@ import { selectFixedItems } from "@/db/fixed-items";
 import { selectIncomeBetween } from "@/db/income";
 import { netChequingCents } from "@/lib/accounts";
 import { categoryTotals, isActive, sum, totalsFor } from "@/lib/budget";
+import { MAX_PAST_MONTHS, pastCategoryTotals } from "@/lib/category-comparison";
 import { leftoverAppliesTo, leftoverSpend } from "@/lib/leftover";
 import { addMonths, currentMonth, monthRange } from "@/lib/month";
 import { requestMonth } from "@/lib/now";
@@ -87,6 +88,14 @@ export async function buildMonthOverview(
     leftover,
     rollingIncomeCents,
     categories: categoryTotals(month, fixed, expenses, income),
+    /** Up to 3 earlier months, as far back as `historyMonths` reaches. */
+    pastCategories: pastCategoryTotals(
+      month,
+      Math.min(MAX_PAST_MONTHS, historyMonths - 1),
+      fixed,
+      expenses,
+      income,
+    ),
     fixedItems: fixed.filter((f) => isActive(f, month)),
     income: income.filter((i) => i.month === month),
     expenses: expenses.filter((e) => e.month === month),
