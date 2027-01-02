@@ -112,7 +112,14 @@ export type RecurringCandidate = {
    * Repeating card (no account, no payer: a pay stub the user attached
    * doesn't count), so a real deposit can fill it in.
    */
-  added: { incomeId: string; placeholder: boolean } | null;
+  added: {
+    incomeId: string;
+    placeholder: boolean;
+    amountCents: number;
+    receivedOn: string | null;
+  } | null;
+  /** The user said it isn't coming that month. */
+  skipped: boolean;
 };
 
 /** What approving a deposit does with the repeating paycheque it matches. */
@@ -175,38 +182,103 @@ function sharesName(a: string, b: string): boolean {
 const closeAmount = (expected: number, actual: number) =>
   Math.abs(expected - actual) <= Math.round(expected * 0.25);
 
-type Deposit = { payer: string | null; label: string; amountCents: number };
+type Deposit = {
+  payer: string | null;
+  label: string;
+  amountCents: number;
+  receivedOn: string | null;
+};
+
+const plain = (text: string | null) => (text ?? "").trim().toLowerCase();
+
+/** A deposit's own day and its pay stub's or bank's can be a weekend apart. */
+const SAME_PAY_DAYS = 3;
+
+/** The entry already added is this very deposit, by its day or, without one, its amount. */
+function isSamePay(
+  added: NonNullable<RecurringCandidate["added"]>,
+  deposit: Deposit,
+): boolean {
+  if (!added.receivedOn || !deposit.receivedOn) {
+    return added.amountCents === deposit.amountCents;
+  }
+  const apart = Date.parse(added.receivedOn) - Date.parse(deposit.receivedOn);
+  return Math.abs(apart) <= SAME_PAY_DAYS * 86_400_000;
+}
+
+/**
+ * Of the paycheques one employer pays in a month (the 15th and the 31st), how
+ * well each fits this deposit, lowest first: the entry that is this pay, one
+ * added without a day, one still expected, one skipped, then one added for
+ * another day.
+ */
+function fitRank({ added, skipped }: RecurringCandidate, deposit: Deposit) {
+  if (added) {
+    if (isSamePay(added, deposit)) return 0;
+    return added.receivedOn ? 4 : 1;
+  }
+  return skipped ? 3 : 2;
+}
+
+/**
+ * The one of `fits` this deposit is. Several with the same name are one
+ * employer paying more than once a month, so the best fit is taken (then the
+ * closest amount, then the first set up). Names that differ could be
+ * different jobs, so none is guessed.
+ */
+function bestOf(
+  fits: RecurringCandidate[],
+  deposit: Deposit,
+): RecurringCandidate | null {
+  const [first] = fits;
+  if (!first || fits.some((c) => plain(c.label) !== plain(first.label))) {
+    return null;
+  }
+  const off = (c: RecurringCandidate) =>
+    Math.abs(c.amountCents - deposit.amountCents);
+  return (
+    fits.toSorted(
+      (a, b) => fitRank(a, deposit) - fitRank(b, deposit) || off(a) - off(b),
+    )[0] ?? null
+  );
+}
+
+const isNamed = (c: RecurringCandidate, deposit: Deposit) =>
+  sharesName(c.label, `${deposit.payer ?? ""} ${deposit.label}`) ||
+  plain(c.label) === plain(deposit.label) ||
+  plain(c.label) === plain(deposit.payer);
+
+/** The paycheques a deposit's payer or label names, at an amount within 25%. */
+const namedFits = (candidates: RecurringCandidate[], deposit: Deposit) =>
+  candidates.filter(
+    (c) =>
+      isNamed(c, deposit) && closeAmount(c.amountCents, deposit.amountCents),
+  );
 
 /**
  * Of `candidates`, the one paycheque a deposit is: one whose name the
  * deposit's payer or label shares, at an amount within 25%; failing that,
- * one at exactly the same amount. Null unless exactly one fits.
+ * one at exactly the same amount. Null when paycheques with different names
+ * fit (see bestOf).
  */
 function pickRecurring(
   candidates: RecurringCandidate[],
   deposit: Deposit,
 ): RecurringCandidate | null {
-  const said = `${deposit.payer ?? ""} ${deposit.label}`;
-  const byName = candidates.filter(
-    (c) =>
-      sharesName(c.label, said) &&
-      closeAmount(c.amountCents, deposit.amountCents),
+  const byName = namedFits(candidates, deposit);
+  if (byName.length > 0) return bestOf(byName, deposit);
+  return bestOf(
+    candidates.filter((c) => c.amountCents === deposit.amountCents),
+    deposit,
   );
-  const byAmount = candidates.filter(
-    (c) => c.amountCents === deposit.amountCents,
-  );
-  return byName.length === 1
-    ? (byName[0] ?? null)
-    : byName.length === 0 && byAmount.length === 1
-      ? (byAmount[0] ?? null)
-      : null;
 }
 
 /**
  * The repeating paycheque a deposit is, like a fixed bill matched by its
  * payment. A paycheque whose name the deposit's payer or label shares, at an
  * amount within 25%, matches; failing that, one at exactly the same amount
- * does. Only one may match. One already added that month by a real deposit
+ * does. Two paycheques with the same name are one employer paying twice a
+ * month: each deposit takes its own. One already added that month by a real deposit
  * (not by hand) is left alone, so a second deposit never overwrites it.
  */
 export function matchRecurringIncome(
@@ -229,17 +301,44 @@ export function matchRecurringIncome(
  * The repeating paycheque a deposit (or its pay stub) looks like when that
  * paycheque was already recorded this month by a real deposit: the same pay
  * seen again, e.g. the pay stub for a deposit a bank alert already added.
- * Returns that take-home entry, or null.
+ * Returns that take-home entry, or null. When the same employer pays more than
+ * once a month, only an entry from the same day is the same pay.
  */
 export function recordedRecurringFor(
   candidates: RecurringCandidate[],
   deposit: Deposit,
 ): { incomeId: string; label: string } | null {
+  const recorded = candidates.filter((c) => c.added && !c.added.placeholder);
+  const paidOften = (c: RecurringCandidate) =>
+    candidates.some((o) => o.id !== c.id && plain(o.label) === plain(c.label));
   const pick = pickRecurring(
-    candidates.filter((c) => c.added && !c.added.placeholder),
+    recorded.filter(
+      (c) => !paidOften(c) || (c.added && isSamePay(c.added, deposit)),
+    ),
     deposit,
   );
   return pick?.added
     ? { incomeId: pick.added.incomeId, label: pick.label }
     : null;
+}
+
+/**
+ * Pairs take-home already recorded in a month with the repeating paycheques
+ * still expected then, so the user doesn't add the same pay again. Only by
+ * name: an equal amount alone could be anything. Each paycheque and each
+ * deposit is used once, in the order given.
+ */
+export function pairRecordedDeposits(
+  candidates: RecurringCandidate[],
+  deposits: (Deposit & { id: string })[],
+): { recurringId: string; incomeId: string }[] {
+  let open = candidates.filter((c) => !c.added && !c.skipped);
+  const pairs: { recurringId: string; incomeId: string }[] = [];
+  for (const deposit of deposits) {
+    const pick = bestOf(namedFits(open, deposit), deposit);
+    if (!pick) continue;
+    pairs.push({ recurringId: pick.id, incomeId: deposit.id });
+    open = open.filter((c) => c.id !== pick.id);
+  }
+  return pairs;
 }

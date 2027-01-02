@@ -29,9 +29,9 @@ export function RecurringIncomeCard({ month, className }: Props) {
       <CardHeader>
         <CardTitle>Repeating take-home</CardTitle>
         <CardDescription>
-          Optional. Paycheques you expect every month, ready to add in one tap.
-          Nothing counts until you add it, so a different amount or a missed
-          month is fine. Attach the pay stub when you add it or after.
+          Optional. Paycheques you expect every month. Nothing counts until you
+          add it. Take-home recorded from the same source is linked by itself,
+          and the usual amount follows it.
         </CardDescription>
         <CardAction>
           <Suspense fallback={<Skeleton className="h-7 w-24" />}>

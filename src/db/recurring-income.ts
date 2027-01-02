@@ -205,6 +205,12 @@ export async function selectRecurringCandidates(
 ): Promise<RecurringCandidate[]> {
   const rows = await db()`
     select r.id, r.label, r.amount_cents, i.id as income_id,
+           i.amount_cents as added_cents, i.received_on,
+           exists (
+             select 1 from recurring_income_skips s
+             where s.recurring_id = r.id and s.month = ${month}
+               and s.user_id = r.user_id
+           ) as skipped,
            (i.account_id is null and i.payer is null) as placeholder
     from recurring_income r
     left join income i
@@ -219,7 +225,64 @@ export async function selectRecurringCandidates(
     label: String(r.label),
     amountCents: Number(r.amount_cents),
     added: r.income_id
-      ? { incomeId: String(r.income_id), placeholder: Boolean(r.placeholder) }
+      ? {
+          incomeId: String(r.income_id),
+          placeholder: Boolean(r.placeholder),
+          amountCents: Number(r.added_cents),
+          receivedOn: toDateString(r.received_on),
+        }
       : null,
+    skipped: Boolean(r.skipped),
   }));
+}
+
+/** Take-home in `month` that isn't a repeating paycheque or a share of a split yet, oldest first. */
+export async function selectUnlinkedDeposits(userId: string, month: string) {
+  const rows = await db()`
+    select id, label, payer, amount_cents, received_on
+    from income
+    where user_id = ${userId} and month = ${month} and recurring_id is null
+      and split_bill_id is null and split_expense_id is null
+    order by received_on asc nulls last, created_at asc
+  `;
+  return rows.map((r) => ({
+    id: String(r.id),
+    label: String(r.label),
+    payer: r.payer == null ? null : String(r.payer),
+    amountCents: Number(r.amount_cents),
+    receivedOn: toDateString(r.received_on),
+  }));
+}
+
+/** Makes a recorded deposit the paycheque's for its month, unless it has one. */
+export async function linkDeposit(
+  userId: string,
+  recurringId: string,
+  incomeId: string,
+) {
+  await db()`
+    update income i set recurring_id = r.id
+    from recurring_income r
+    where i.id = ${incomeId} and i.user_id = ${userId}
+      and i.recurring_id is null
+      and r.id = ${recurringId} and r.user_id = ${userId}
+      and not exists (
+        select 1 from income x
+        where x.recurring_id = r.id and x.month = i.month
+      )
+  `;
+}
+
+/** The usual amount becomes what the paycheque's latest month actually paid. */
+export async function followLatestDeposit(userId: string, recurringId: string) {
+  await db()`
+    update recurring_income r set amount_cents = latest.amount_cents
+    from (
+      select amount_cents from income
+      where recurring_id = ${recurringId} and user_id = ${userId}
+      order by month desc
+      limit 1
+    ) latest
+    where r.id = ${recurringId} and r.user_id = ${userId}
+  `;
 }
