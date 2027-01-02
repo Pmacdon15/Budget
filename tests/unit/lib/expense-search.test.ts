@@ -124,4 +124,10 @@ describe("expenseSearchQuery", () => {
   it("asks for all months", () => {
     expect(expenseSearchQuery("", { scope: "all" })).toBe("scope=all");
   });
+
+  it("keeps 'this month' without any text", () => {
+    expect(expenseSearchQuery("", { category: "Auto", scope: "month" })).toBe(
+      "category=Auto&scope=month",
+    );
+  });
 });

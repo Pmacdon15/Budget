@@ -3,7 +3,9 @@ import { Suspense } from "react";
 import { BillPaidToggle } from "@/components/bills/bill-paid-toggle";
 import { BillsPaidSummary } from "@/components/bills/bills-paid-summary";
 import { CategoryBreakdownCard } from "@/components/charts/category-breakdown-card";
+import { ClearCategoryButton } from "@/components/charts/clear-category-button";
 import { EmptyState } from "@/components/empty-state";
+import { ExpenseRow } from "@/components/expense-row";
 import { FixedItemActions } from "@/components/fixed-item-actions";
 import { FixedItemDialog } from "@/components/forms/fixed-item-dialog";
 import { PageHeader } from "@/components/page-header";
@@ -17,6 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
@@ -32,24 +35,25 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { getPaidBillIds } from "@/dal/bill-payments";
-import { getFixedItems } from "@/dal/fixed-items";
-import { getIncomeBetween } from "@/dal/income";
+import { getMonthOverview } from "@/dal/overview";
 import {
   type BillReceipt as BillReceiptRow,
   getBillReceipts,
 } from "@/dal/receipt-files";
 import { summarizeBillsPaid } from "@/lib/bill-payments";
-import {
-  type BillShare,
-  billShares,
-  categoryTotals,
-  isActive,
-} from "@/lib/budget";
+import { type BillShare, billShares, expenseCost } from "@/lib/budget";
 import { categoryColor, categoryLabel } from "@/lib/categories";
-import { MAX_PAST_MONTHS, pastCategoryTotals } from "@/lib/category-comparison";
+import { MAX_PAST_MONTHS } from "@/lib/category-comparison";
 import { formatMoney } from "@/lib/money";
-import { addMonths, monthLabel } from "@/lib/month";
+import { monthLabel } from "@/lib/month";
+import {
+  type BreakdownView,
+  breakdownViewFrom,
+  categoryFrom,
+  compareFrom,
+} from "@/lib/schemas/category-filter";
 import { monthFrom, type SearchParams } from "@/lib/search-params";
+import { existingBill } from "@/lib/subscription-candidates";
 import type { FixedItem } from "@/lib/types";
 
 export const metadata = { title: "Fixed bills" };
@@ -64,6 +68,9 @@ export default function FixedPage({
   searchParams: SearchParams;
 }) {
   const month = monthFrom(searchParams);
+  const category = categoryFrom(searchParams);
+  const view = breakdownViewFrom(searchParams, "fixed");
+  const compare = compareFrom(searchParams);
 
   return (
     <>
@@ -94,58 +101,130 @@ export default function FixedPage({
       </PageHeader>
 
       <Suspense fallback={<SplitCardsSkeleton />}>
-        <FixedBills month={month} />
+        <FixedBills
+          month={month}
+          category={category}
+          view={view}
+          compare={compare}
+        />
       </Suspense>
     </>
   );
 }
 
-async function FixedBills({ month: monthPromise }: { month: Promise<string> }) {
-  const month = await monthPromise;
-  const [all, paidIds, billReceipts, income] = await Promise.all([
-    getFixedItems(),
+async function FixedBills({
+  month: monthPromise,
+  category: categoryPromise,
+  view: viewPromise,
+  compare: comparePromise,
+}: {
+  month: Promise<string>;
+  category: Promise<string | null>;
+  view: Promise<BreakdownView>;
+  compare: Promise<number>;
+}) {
+  const [month, category, view, compare] = await Promise.all([
+    monthPromise,
+    categoryPromise,
+    viewPromise,
+    comparePromise,
+  ]);
+  const [
+    { fixedItems, expenses, categories, pastCategories, income },
+    paidIds,
+    billReceipts,
+  ] = await Promise.all([
+    getMonthOverview(month, MAX_PAST_MONTHS + 1),
     getPaidBillIds(month),
     getBillReceipts(month),
-    getIncomeBetween(addMonths(month, -MAX_PAST_MONTHS), month),
   ]);
-  const active = all
-    .filter((item) => isActive(item, month))
-    .sort((a, b) => b.amountCents - a.amountCents);
+  const active = fixedItems.toSorted((a, b) => b.amountCents - a.amountCents);
   // Split bills count only the user's part: what the other person pays (or
   // sent) is taken off, as in every other total.
   const { bills: splits } = billShares(month, active, income);
   const yours = (item: FixedItem) =>
     splits.get(item.id)?.netCents ?? item.amountCents;
-  const total = active.reduce((sum, item) => sum + yours(item), 0);
-  const paid = summarizeBillsPaid(active, paidIds);
+  // The list follows the chart: its view, and the bar that was clicked.
+  const inCategory = (row: { category: string }) =>
+    !category || row.category === category;
+  const shown = view === "spending" ? [] : active.filter(inCategory);
+  const spending = view === "fixed" ? [] : expenses.filter(inCategory);
+  const total =
+    shown.reduce((sum, item) => sum + yours(item), 0) +
+    spending.reduce((sum, expense) => sum + expenseCost(expense), 0);
+  const paid = summarizeBillsPaid(shown, paidIds);
 
-  const categories = categoryTotals(month, all, [], income);
-  const past = pastCategoryTotals(month, MAX_PAST_MONTHS, all, [], income);
+  const chart = (
+    <CategoryBreakdownCard
+      categories={categories}
+      past={pastCategories}
+      compare={compare}
+      defaultView="fixed"
+      view={view}
+      category={category}
+      className="lg:col-span-2"
+    />
+  );
 
   return (
     <>
-      {active.length === 0 ? (
-        <EmptyState
-          icon={CalendarRange}
-          title="No fixed bills this month"
-          description="Rent, phone, insurance, streaming — add anything you pay every month. It'll carry forward automatically."
-        >
-          <FixedItemDialog
-            month={month}
-            trigger={<Button>Add your first bill</Button>}
-          />
-        </EmptyState>
+      {active.length === 0 && view === "fixed" ? (
+        <div className="grid gap-4">
+          <EmptyState
+            icon={CalendarRange}
+            title="No fixed bills this month"
+            description="Rent, phone, insurance, streaming — add anything you pay every month. It'll carry forward automatically."
+          >
+            <FixedItemDialog
+              month={month}
+              trigger={<Button>Add your first bill</Button>}
+            />
+          </EmptyState>
+          {/* Keeps the way to the spending when only it has something. */}
+          {categories.length > 0 ? chart : null}
+        </div>
       ) : (
         <div className="grid gap-4 lg:grid-cols-5">
           <Card className="lg:col-span-3">
             <CardHeader>
-              <CardTitle>{formatMoney(total)} / month</CardTitle>
+              <CardTitle>
+                {formatMoney(total)}{" "}
+                {view === "fixed"
+                  ? "/ month"
+                  : view === "both"
+                    ? "spent and billed"
+                    : "spent"}
+              </CardTitle>
               <CardDescription>
-                {active.length} active {active.length === 1 ? "bill" : "bills"}.
-                Editing an amount applies from this month forward.
-                <br />
-                <BillsPaidSummary summary={paid} />
+                {category ? `In ${categoryLabel(category)}: ` : null}
+                {view === "spending" ? null : (
+                  <>
+                    {shown.length} active{" "}
+                    {shown.length === 1 ? "bill" : "bills"}
+                  </>
+                )}
+                {view === "both" ? " and " : null}
+                {view === "fixed" ? null : (
+                  <>
+                    {spending.length}{" "}
+                    {spending.length === 1 ? "expense" : "expenses"}
+                  </>
+                )}
+                .
+                {view === "spending" ? null : (
+                  <>
+                    {" "}
+                    Editing an amount applies from this month forward.
+                    <br />
+                    <BillsPaidSummary summary={paid} />
+                  </>
+                )}
               </CardDescription>
+              {category ? (
+                <CardAction>
+                  <ClearCategoryButton />
+                </CardAction>
+              ) : null}
             </CardHeader>
             <CardContent className="px-0 sm:px-4">
               <Table>
@@ -162,7 +241,17 @@ async function FixedBills({ month: monthPromise }: { month: Promise<string> }) {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {active.map((item) => (
+                  {shown.length + spending.length === 0 ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={6}
+                        className="py-10 text-center text-muted-foreground"
+                      >
+                        Nothing to show here in {monthLabel(month)}.
+                      </TableCell>
+                    </TableRow>
+                  ) : null}
+                  {shown.map((item) => (
                     <TableRow key={item.id}>
                       <TableCell>
                         <div className="flex items-center gap-2">
@@ -223,6 +312,14 @@ async function FixedBills({ month: monthPromise }: { month: Promise<string> }) {
                       </TableCell>
                     </TableRow>
                   ))}
+                  {spending.map((expense) => (
+                    <ExpenseRow
+                      key={expense.id}
+                      expense={expense}
+                      billMatch={existingBill(fixedItems, expense)}
+                      billColumns
+                    />
+                  ))}
                 </TableBody>
                 <TableFooter>
                   <TableRow>
@@ -239,12 +336,7 @@ async function FixedBills({ month: monthPromise }: { month: Promise<string> }) {
               </Table>
             </CardContent>
           </Card>
-          <CategoryBreakdownCard
-            categories={categories}
-            past={past}
-            fixedOnly
-            className="lg:col-span-2"
-          />
+          {chart}
         </div>
       )}
     </>

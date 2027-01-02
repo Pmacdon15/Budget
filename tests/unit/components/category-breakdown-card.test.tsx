@@ -1,10 +1,23 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { useState } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CategoryBreakdownCard,
   categoriesFor,
 } from "@/components/charts/category-breakdown-card";
+import type { BreakdownView } from "@/lib/schemas/category-filter";
 import type { CategoryTotal } from "@/lib/types";
+
+const nav = vi.hoisted(() => ({ replace: vi.fn() }));
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/expenses",
+  useRouter: () => ({ replace: nav.replace }),
+}));
+
+beforeEach(() => {
+  window.history.replaceState(null, "", "/expenses?month=2026-09");
+});
 
 const categories: CategoryTotal[] = [
   {
@@ -56,18 +69,21 @@ describe("categoriesFor", () => {
 });
 
 describe("CategoryBreakdownCard", () => {
-  it("starts on spending and switches views", () => {
+  it("starts on spending and puts a new view in the URL", () => {
     render(<CategoryBreakdownCard categories={categories} />);
     expect(
       screen.getByText("Spending only — fixed bills not included."),
     ).toBeVisible();
 
     fireEvent.click(screen.getByRole("tab", { name: "Fixed" }));
-    expect(
-      screen.getByText("Fixed bills only — your share of split bills."),
-    ).toBeVisible();
+    expect(nav.replace).toHaveBeenCalledWith(
+      "/expenses?month=2026-09&view=fixed",
+      { scroll: false },
+    );
+  });
 
-    fireEvent.click(screen.getByRole("tab", { name: "Both" }));
+  it("shows the view from the URL", () => {
+    render(<CategoryBreakdownCard categories={categories} view="both" />);
     expect(
       screen.getByText("Fixed bills and spending together."),
     ).toBeVisible();
@@ -87,16 +103,29 @@ describe("CategoryBreakdownCard", () => {
           ]
         : [],
     });
-    render(
-      <CategoryBreakdownCard
-        categories={categories}
-        past={[
-          month("2026-07", 0),
-          month("2026-08", 30_000),
-          month("2026-09", 40_000),
-        ]}
-      />,
-    );
+    const past = [
+      month("2026-07", 0),
+      month("2026-08", 30_000),
+      month("2026-09", 40_000),
+    ];
+    // The page's part: reads the URL again after each navigation.
+    function Page() {
+      const [url, setUrl] = useState("/expenses");
+      nav.replace.mockImplementation((next: string) => {
+        window.history.replaceState(null, "", next);
+        setUrl(next);
+      });
+      const params = new URLSearchParams(url.split("?")[1]);
+      return (
+        <CategoryBreakdownCard
+          categories={categories}
+          past={past}
+          view={(params.get("view") ?? "spending") as BreakdownView}
+          compare={Number(params.get("compare") ?? 0)}
+        />
+      );
+    }
+    render(<Page />);
     expect(screen.queryByText(/Average of/)).toBeNull();
 
     fireEvent.click(screen.getByRole("tab", { name: "1" }));
@@ -110,22 +139,23 @@ describe("CategoryBreakdownCard", () => {
     expect(
       screen.getByText("Nothing recorded in those months to compare with."),
     ).toBeVisible();
+    expect(window.location.search).toBe("?month=2026-09&compare=3&view=fixed");
 
     fireEvent.click(screen.getByRole("tab", { name: "0" }));
     expect(screen.queryByText(/Nothing recorded in those/)).toBeNull();
   });
 
-  it("drops the view toggle when it only shows fixed bills", () => {
+  it("offers only as many months as there are to compare with", () => {
     render(
       <CategoryBreakdownCard
         categories={categories}
         past={[{ month: "2026-09", categories }]}
-        fixedOnly
       />,
     );
-    expect(screen.queryByRole("tab", { name: "Spending" })).toBeNull();
-    // Only as many months as there are to compare with.
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "Spending",
+      "Fixed",
+      "Both",
       "0",
       "1",
     ]);
@@ -135,7 +165,7 @@ describe("CategoryBreakdownCard", () => {
     render(
       <CategoryBreakdownCard
         categories={[categories[1] as CategoryTotal]}
-        defaultView="fixed"
+        view="fixed"
       />,
     );
     expect(screen.getByText("No fixed bills this month.")).toBeVisible();

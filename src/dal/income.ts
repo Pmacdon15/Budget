@@ -6,7 +6,6 @@ import { linkRecordedDeposits } from "@/dal/recurring-income";
 import {
   deleteIncomeRow,
   insertIncome,
-  selectIncomeBetween,
   selectLatestIncome,
   updateIncomeRow,
 } from "@/db/income";
@@ -20,14 +19,6 @@ export const getLatestIncome = cache(async (): Promise<IncomeEntry | null> => {
   const userId = await requireUserId();
   return selectLatestIncome(userId);
 });
-
-/** Take-home entries from month `from` to month `to`, including shares of split bills. */
-export const getIncomeBetween = cache(
-  async (from: string, to: string): Promise<IncomeEntry[]> => {
-    const userId = await requireUserId();
-    return selectIncomeBetween(userId, from, to);
-  },
-);
 
 /* ---------- Writes ---------- */
 
