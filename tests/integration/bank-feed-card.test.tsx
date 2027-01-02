@@ -4,6 +4,7 @@ import ExpensesPage from "@/app/(app)/expenses/page";
 import { finishLink } from "@/dal/bank-feed";
 import { syncBanks } from "@/dal/bank-sync";
 import { insertAccount } from "@/db/accounts";
+import { addMonths, currentMonth } from "@/lib/month";
 import { billing } from "../helpers/auth";
 import { card, plaid, tx, usePlaid } from "../helpers/fake-plaid";
 import { renderPage, textOf } from "../helpers/render-page";
@@ -53,6 +54,52 @@ describe("linked banks on the Accounts page", () => {
     expect(paused).toContain("No new expenses or balances come in");
     expect(paused).toContain("Disconnect");
     expect(paused).not.toContain("Catch up");
+  });
+
+  it("folds a linked account's monthly statements into its own card", async () => {
+    billing.features.set("user_a", ["banks_1"]);
+    const values = {
+      type: "credit_card",
+      name: "BMO Mastercard",
+      institution: "BMO",
+      lastFour: "5055",
+      balanceCents: 0,
+      creditLimitCents: null,
+      availableCreditCents: null,
+      statementBalanceCents: null,
+      paymentDueDate: null,
+      minimumPaymentCents: null,
+      balanceSource: "manual",
+    } as const;
+    await insertAccount("user_a", values);
+    await insertAccount("user_a", {
+      ...values,
+      name: "Unlinked",
+      lastFour: "1111",
+    });
+    const lastMonth = addMonths(currentMonth(), -1);
+    plaid.banks.set("bmo", {
+      institution_id: "ins_bmo",
+      institution_name: "BMO",
+      updatedAt: new Date().toISOString(),
+      accounts: [card("v1", "5055", 10)],
+      pages: [{ added: [tx("t1", "v1", 5, `${lastMonth}-10`, "CAFE")] }],
+    });
+    await syncBanks(await finishLink("public-bmo"));
+
+    const html = await renderPage(
+      AccountsPage({ searchParams: Promise.resolve({}) }),
+    );
+    const [bank] = await rows("select id from bank_accounts");
+    const folded = [...html.matchAll(/<details[\s\S]*?<\/details>/g)]
+      .map(([block]) => block)
+      .filter((block) => textOf(block).includes("Statements (1)"));
+    // Only the linked account has one, and it starts closed.
+    expect(folded).toHaveLength(1);
+    expect(folded[0]).not.toMatch(/<details[^>]* open/);
+    expect(folded[0]).toContain(
+      `/api/bank-statements/${bank?.id}?month=${lastMonth}`,
+    );
   });
 
   it("shows the bank's record on Spending until there's a receipt", async () => {
