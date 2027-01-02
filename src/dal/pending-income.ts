@@ -83,11 +83,21 @@ export async function approveIncome(id: string, splitBillId?: string | null) {
     }
     return;
   }
-  // Like a fixed bill's payment: a deposit that is a repeating paycheque
-  // counts as that paycheque for its month, filling in the one added by hand.
   const item = await selectPendingIncomeItem(userId, id);
   if (!item) throw new NotFoundError(GONE);
-  const match = await recurringMatchFor(userId, item);
+  await saveAsTakeHome(userId, id, await recurringMatchFor(userId, item));
+}
+
+/**
+ * Saves `userId`'s item as take-home. Like a fixed bill's payment, a deposit
+ * that is a repeating paycheque counts as that paycheque for its month,
+ * filling in the one added by hand.
+ */
+export async function saveAsTakeHome(
+  userId: string,
+  id: string,
+  match: RecurringMatch | null,
+): Promise<void> {
   if (match?.mergeIntoIncomeId) {
     const filled = await approvePendingIncomeInto(
       userId,

@@ -1,6 +1,7 @@
 import "server-only";
 import { revalidateTag } from "next/cache";
 import { bankLimitOf } from "@/dal/bank-feed-access";
+import { recurringMatchFor, saveAsTakeHome } from "@/dal/pending-income";
 import { selectAccounts, setAccountBalanceIfNewer } from "@/db/accounts";
 import {
   type ConnectionRow,
@@ -10,6 +11,7 @@ import {
   linkIncome,
   linkPendingExpense,
   markAdded,
+  markDepositAdded,
   markDisconnected,
   markSeenBefore,
   releaseSyncLock,
@@ -17,8 +19,10 @@ import {
   saveSync,
   selectBankAccounts,
   selectLiveConnections,
+  selectPayerChoices,
   selectUnhandled,
   selectUnlinked,
+  selectWaitingDeposits,
   setConnectionStatus,
   setConnectionWebhook,
   setCreditDetails,
@@ -29,9 +33,12 @@ import {
 import { userDataTag } from "@/db/cache-tags";
 import { selectRecentMerchantChoices } from "@/db/merchant-memory";
 import { approvePendingExpense } from "@/db/pending-expenses";
+import { selectPendingIncomeList } from "@/db/pending-income";
 import {
   bankAccountType,
+  buildPayerMemory,
   type FeedAction,
+  isKnownIncome,
   MATCH_WINDOW_DAYS,
   planImport,
   transactionLabel,
@@ -40,6 +47,7 @@ import { decryptToken } from "@/lib/bank-token";
 import {
   buildMerchantMemory,
   MERCHANT_MEMORY_LIMIT,
+  merchantKey,
 } from "@/lib/merchant-memory";
 import {
   GONE_CODES,
@@ -128,6 +136,7 @@ export async function syncBanks(
       if (!paused.has(connection.id)) await syncConnection(connection);
     }
     await importNew(userId, deadline, paused);
+    await addKnownIncome(userId, deadline);
   } finally {
     await releaseSyncLock(userId, lock);
     revalidateTag(userDataTag(userId), { expire: 0 });
@@ -259,6 +268,42 @@ async function importNew(
         }
       }),
     );
+  }
+}
+
+/** How many past payments are looked at to recognise a payer. */
+const PAYER_MEMORY_LIMIT = 500;
+
+/**
+ * Approves the deposits on Review that are surely take-home. Ones that waited
+ * before count too: approving a payer once settles the rest. One at a time,
+ * so two never fill the same repeating paycheque.
+ */
+async function addKnownIncome(userId: string, deadline: number) {
+  const waiting = (await selectWaitingDeposits(userId)).filter(
+    (d) => !d.unclear,
+  );
+  if (waiting.length === 0) return;
+  const [choices, items] = await Promise.all([
+    selectPayerChoices(userId, PAYER_MEMORY_LIMIT),
+    selectPendingIncomeList(userId),
+  ]);
+  const memory = buildPayerMemory(choices);
+  for (const deposit of waiting) {
+    if (Date.now() > deadline) return;
+    const item = items.find((i) => i.id === deposit.id);
+    if (!item) continue;
+    try {
+      const match = await recurringMatchFor(userId, item);
+      if (!match && !isKnownIncome(deposit, memory)) continue;
+      await saveAsTakeHome(userId, deposit.id, match);
+      await markDepositAdded(userId, deposit.transactionId);
+      // The next one from them, in this same sync, is known too.
+      const payer = merchantKey(transactionLabel(deposit));
+      if (payer) memory.set(payer, true);
+    } catch (error) {
+      console.error("adding a bank deposit to take-home failed", error);
+    }
   }
 }
 
