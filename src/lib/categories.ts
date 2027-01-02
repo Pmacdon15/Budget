@@ -43,7 +43,19 @@ export const CATEGORIES = [
     name: "Debt",
     label: "Interest & Bank Charges",
     color: "oklch(0.63 0.20 25)",
-    hint: "loan and credit card payments, interest, bank and card fees",
+    hint: "credit card and line of credit payments, interest, bank and card fees",
+  },
+  {
+    name: "Student Loan",
+    label: "Student Loan",
+    color: "oklch(0.50 0.16 310)",
+    hint: "student loan payments (NSLSC, OSAP and other student aid)",
+  },
+  {
+    name: "Loan",
+    label: "Loan",
+    color: "oklch(0.55 0.15 30)",
+    hint: "car, personal and other loan payments, but not student loans or mortgages",
   },
   {
     name: "Subscriptions",
