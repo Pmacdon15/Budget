@@ -73,6 +73,64 @@ describe("CategoryBreakdownCard", () => {
     ).toBeVisible();
   });
 
+  it("compares with the past months chosen", () => {
+    const month = (m: string, cents: number) => ({
+      month: m,
+      categories: cents
+        ? [
+            {
+              category: "Groceries",
+              fixedCents: 0,
+              variableCents: cents,
+              totalCents: cents,
+            },
+          ]
+        : [],
+    });
+    render(
+      <CategoryBreakdownCard
+        categories={categories}
+        past={[
+          month("2026-07", 0),
+          month("2026-08", 30_000),
+          month("2026-09", 40_000),
+        ]}
+      />,
+    );
+    expect(screen.queryByText(/Average of/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: "1" }));
+    expect(screen.getByText(/^Sept? 26$/)).toBeVisible();
+
+    // The empty month is left out of the average.
+    fireEvent.click(screen.getByRole("tab", { name: "3" }));
+    expect(screen.getByText(/^Average of Aug 26, Sept? 26$/)).toBeVisible();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Fixed" }));
+    expect(
+      screen.getByText("Nothing recorded in those months to compare with."),
+    ).toBeVisible();
+
+    fireEvent.click(screen.getByRole("tab", { name: "0" }));
+    expect(screen.queryByText(/Nothing recorded in those/)).toBeNull();
+  });
+
+  it("drops the view toggle when it only shows fixed bills", () => {
+    render(
+      <CategoryBreakdownCard
+        categories={categories}
+        past={[{ month: "2026-09", categories }]}
+        fixedOnly
+      />,
+    );
+    expect(screen.queryByRole("tab", { name: "Spending" })).toBeNull();
+    // Only as many months as there are to compare with.
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "0",
+      "1",
+    ]);
+  });
+
   it("says when the view has nothing", () => {
     render(
       <CategoryBreakdownCard

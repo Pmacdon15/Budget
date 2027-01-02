@@ -153,6 +153,12 @@ export type CategoryTotal = {
   totalCents: number;
 };
 
+/** One earlier month's category totals, to compare the chosen month with. */
+export type PastMonthCategories = {
+  month: string;
+  categories: CategoryTotal[];
+};
+
 export type FieldErrors = Partial<Record<string, string[]>>;
 
 /** What every server action returns to the client. */
