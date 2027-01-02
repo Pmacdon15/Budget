@@ -569,7 +569,12 @@ export type LinkedBankAccount = {
   currency: string | null;
   accountId: string | null;
   ignored: boolean;
+  /** Its oldest transaction's day, or null before any came in. */
+  since: string | null;
 };
+
+/** Whether a bank gives its cards' statement details. Null: not asked yet. */
+export type BankStatementAccess = "ok" | "consent" | "unavailable";
 
 export type BankConnection = {
   id: string;
@@ -578,6 +583,7 @@ export type BankConnection = {
   historyComplete: boolean;
   lastSyncedAt: string | null;
   bankUpdatedAt: string | null;
+  statements: BankStatementAccess | null;
   accounts: LinkedBankAccount[];
 };
 
