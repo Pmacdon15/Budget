@@ -13,10 +13,12 @@ import {
   markDisconnected,
   selectActivity,
   selectBankAccounts,
+  selectBankMonth,
   selectConnections,
   selectLiveConnections,
   setBankAccountTarget,
   setConnectionStatus,
+  setStatementAccess,
   upsertBankAccounts,
 } from "@/db/bank-feed";
 import {
@@ -26,7 +28,9 @@ import {
   isDebtType,
 } from "@/lib/accounts";
 import { type BankTarget, canImport, countBanks } from "@/lib/bank-feed";
+import { type BankStatement, planBankStatement } from "@/lib/bank-statement";
 import { decryptToken, encryptToken } from "@/lib/bank-token";
+import { firstDayOf, lastDayOf } from "@/lib/month";
 import {
   createLinkToken,
   exchangePublicToken,
@@ -162,11 +166,28 @@ export async function finishLink(publicToken: string): Promise<string> {
   }
 }
 
+/** One month of a linked account, for its statement. Null when it has none. */
+export async function getBankStatement(
+  bankAccountId: string,
+  month: string,
+): Promise<BankStatement | null> {
+  const userId = await currentUserIdOrThrow();
+  const data = await selectBankMonth(
+    userId,
+    bankAccountId,
+    firstDayOf(month),
+    lastDayOf(month),
+  );
+  return data && planBankStatement(data, month);
+}
+
 /** After signing in again. Returns whose banks to sync. */
 export async function finishReconnect(id: string): Promise<string> {
   const { userId } = await requireBankFeed();
   const connection = await ownConnection(userId, id);
   await setConnectionStatus(connection.id, "ok");
+  // They may have just allowed it, so it's asked for again.
+  await setStatementAccess(connection.id, null);
   return userId;
 }
 

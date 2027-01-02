@@ -95,22 +95,40 @@ export function LinkBankButton({ label = "Link a bank" }: { label?: string }) {
   );
 }
 
-export function ReconnectButton({ id }: { id: string }) {
+/** Opens Plaid's window for a bank that's already linked. */
+export function ReconnectButton({
+  id,
+  forStatements = false,
+}: {
+  id: string;
+  /** To allow its card statements, rather than to sign in again. */
+  forStatements?: boolean;
+}) {
   const link = useLinkBank(id);
   return (
     <Button
       size="sm"
+      variant={forStatements ? "outline" : "default"}
       disabled={link.isPending}
       onClick={() =>
         link.mutate(undefined, {
           onSuccess: (done) => {
-            if (done) toast.success("Signed in again. Catching up.");
+            if (!done) return;
+            toast.success(
+              forStatements
+                ? "Done. Getting your card statements."
+                : "Signed in again. Catching up.",
+            );
           },
           onError: (error) => toast.error(error.message),
         })
       }
     >
-      {link.isPending ? "Signing in…" : "Sign in again"}
+      {link.isPending
+        ? "Opening…"
+        : forStatements
+          ? "Get card statements"
+          : "Sign in again"}
     </Button>
   );
 }
@@ -124,13 +142,13 @@ export function SyncNowButton({ syncing }: { syncing: boolean }) {
       disabled={busy}
       onClick={() =>
         sync.mutate(undefined, {
-          onSuccess: () => toast.success("Checking your banks"),
+          onSuccess: () => toast.success("Catching up with your banks"),
           onError: (error) => toast.error(error.message),
         })
       }
     >
       <RefreshCw className={busy ? "animate-spin" : undefined} />
-      {busy ? "Syncing…" : "Sync now"}
+      {busy ? "Catching up…" : "Catch up"}
     </Button>
   );
 }
@@ -211,13 +229,20 @@ export function BankAccountPicker({
 }
 
 const REFRESH_MS = 4000;
+const SLOW_REFRESH_MS = 30_000;
 
-/** Refreshes the page's data while a sync runs, so entries appear as they land. */
-export function RefreshWhileSyncing() {
+/**
+ * Refreshes the page's data while a sync runs, so entries appear as they land.
+ * `slowly` while only waiting for the bank's older history.
+ */
+export function RefreshData({ slowly }: { slowly: boolean }) {
   const router = useRouter();
   useEffect(() => {
-    const timer = setInterval(() => router.refresh(), REFRESH_MS);
+    const timer = setInterval(
+      () => router.refresh(),
+      slowly ? SLOW_REFRESH_MS : REFRESH_MS,
+    );
     return () => clearInterval(timer);
-  }, [router]);
+  }, [router, slowly]);
   return null;
 }

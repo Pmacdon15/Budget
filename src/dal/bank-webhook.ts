@@ -27,6 +27,8 @@ export async function handleWebhook(
 
   if (event.type === "TRANSACTIONS") {
     if (event.code !== "SYNC_UPDATES_AVAILABLE") return;
+  } else if (event.type === "LIABILITIES") {
+    if (event.code !== "DEFAULT_UPDATE") return;
   } else if (event.type === "ITEM") {
     switch (event.code) {
       case "USER_PERMISSION_REVOKED":

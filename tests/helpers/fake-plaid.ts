@@ -39,6 +39,8 @@ type Bank = {
     removed?: { transaction_id: string }[];
   }[];
   error?: string;
+  /** What /liabilities/get answers: card statements, or an error code. */
+  cards?: Record<string, unknown>[] | string;
   removed?: boolean;
 };
 
@@ -46,10 +48,13 @@ export const plaid = {
   banks: new Map<string, Bank>(),
   calls: [] as { path: string; body: Record<string, unknown> }[],
   key: null as Record<string, unknown> | null,
+  /** Plaid hasn't given this client the Liabilities product. */
+  noLiabilities: false,
   reset() {
     plaid.banks.clear();
     plaid.calls = [];
     plaid.key = null;
+    plaid.noLiabilities = false;
   },
   called: (path: string) => plaid.calls.filter((c) => c.path === path),
 };
@@ -60,7 +65,11 @@ const fail = (code: string) =>
 
 /** `public-X` exchanges for `access-X`, which is bank X. */
 function answer(path: string, body: Record<string, unknown>): Response {
-  if (path === "/link/token/create") return ok({ link_token: "link-1" });
+  if (path === "/link/token/create") {
+    return plaid.noLiabilities && body.additional_consented_products
+      ? fail("INVALID_PRODUCT")
+      : ok({ link_token: "link-1" });
+  }
   if (path === "/webhook_verification_key/get") return ok({ key: plaid.key });
   if (path === "/item/public_token/exchange") {
     const name = String(body.public_token).replace("public-", "");
@@ -85,6 +94,11 @@ function answer(path: string, body: Record<string, unknown>): Response {
     });
   }
   if (path === "/accounts/get") return ok({ accounts: bank.accounts });
+  if (path === "/liabilities/get") {
+    return typeof bank.cards === "string"
+      ? fail(bank.cards)
+      : ok({ liabilities: { credit: bank.cards ?? [] } });
+  }
   if (path === "/item/webhook/update") return ok({});
   if (path === "/transactions/sync") {
     const at = Number(body.cursor ?? 0);

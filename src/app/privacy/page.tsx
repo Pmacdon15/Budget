@@ -56,9 +56,10 @@ export default function PrivacyPage() {
           <li>
             <strong>Bank data, if you link a bank.</strong> The accounts you
             pick, with their names, last digits, balances and limits, and up to
-            two years of their transactions. Your bank password goes to Plaid,
-            never to Budget. Budget keeps a key from Plaid that can only read
-            those accounts, encrypted.
+            two years of their transactions, and your cards’ statement balances
+            and due dates. Your bank password goes to Plaid, never to Budget.
+            Budget keeps a key from Plaid that can only read those accounts,
+            encrypted.
           </li>
           <li>
             <strong>API keys.</strong> If you create one for an AI app, we keep

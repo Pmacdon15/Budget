@@ -7,6 +7,7 @@ import type {
   BankConnection,
   BankConnectionStatus,
   BankOutcome,
+  BankStatementAccess,
   FeedBill,
   FeedTransaction,
   KnownExpense,
@@ -36,6 +37,7 @@ export type ConnectionRow = {
   webhookUrl: string | null;
   institutionId: string | null;
   institutionName: string;
+  statements: BankStatementAccess | null;
   /** When it was linked, in milliseconds. */
   createdAt: number;
 };
@@ -49,6 +51,7 @@ const toConnectionRow = (r: Row): ConnectionRow => ({
   webhookUrl: r.webhook_url ?? null,
   institutionId: r.institution_id ?? null,
   institutionName: String(r.institution_name),
+  statements: r.statements ?? null,
   createdAt: new Date(r.created_at).getTime(),
 });
 
@@ -59,7 +62,7 @@ export async function selectLiveConnections(
 ): Promise<ConnectionRow[]> {
   const rows = await db()`
     select id, user_id, item_id, access_token_enc, sync_cursor, webhook_url,
-           institution_id, institution_name, created_at
+           institution_id, institution_name, statements, created_at
     from bank_connections
     where environment = ${environment} and status <> 'disconnected'
       and access_token_enc is not null
@@ -120,6 +123,63 @@ export async function setConnectionStatus(
   `;
 }
 
+export async function setStatementAccess(
+  id: string,
+  statements: BankStatementAccess | null,
+): Promise<void> {
+  await db()`update bank_connections set statements = ${statements} where id = ${id}`;
+}
+
+/**
+ * One month of a linked account as the bank reported it, oldest first.
+ * `laterCents` is what left the account after that month (money in counts
+ * against it), which takes today's balance back to the month's end. Null when
+ * the account isn't the user's.
+ */
+export async function selectBankMonth(
+  userId: string,
+  bankAccountId: string,
+  from: string,
+  to: string,
+) {
+  const [accounts, transactions] = await Promise.all([
+    db()`
+      select b.name, b.mask, b.type, b.balance_cents, c.institution_name,
+             coalesce(sum(t.amount_cents) filter (where t.posted_on > ${to}::date), 0)::bigint as later_cents,
+             to_char(min(t.posted_on), 'YYYY-MM-DD') as since
+      from bank_accounts b
+      join bank_connections c on c.id = b.connection_id
+      left join bank_transactions t
+        on t.bank_account_id = b.id and not t.pending
+      where b.id = ${bankAccountId} and b.user_id = ${userId}
+      group by b.id, c.id
+    `,
+    db()`
+      select to_char(posted_on, 'YYYY-MM-DD') as date, name, amount_cents
+      from bank_transactions
+      where bank_account_id = ${bankAccountId} and user_id = ${userId}
+        and not pending and posted_on between ${from}::date and ${to}::date
+      order by posted_on, created_at, id
+    `,
+  ]);
+  const [a] = accounts;
+  if (!a) return null;
+  return {
+    institutionName: String(a.institution_name),
+    name: String(a.name),
+    mask: a.mask == null ? null : String(a.mask),
+    type: a.type as BankAccountType,
+    balanceCents: a.balance_cents == null ? null : Number(a.balance_cents),
+    laterCents: Number(a.later_cents),
+    since: a.since == null ? null : String(a.since),
+    transactions: transactions.map((t) => ({
+      date: String(t.date),
+      name: String(t.name),
+      amountCents: Number(t.amount_cents),
+    })),
+  };
+}
+
 export async function setConnectionWebhook(id: string, url: string) {
   await db()`update bank_connections set webhook_url = ${url} where id = ${id}`;
 }
@@ -142,16 +202,20 @@ export async function selectConnections(
   const [connections, accounts] = await Promise.all([
     db()`
       select id, institution_name, status, history_complete, last_synced_at,
-             bank_updated_at
+             bank_updated_at, statements
       from bank_connections
       where user_id = ${userId} and environment = ${environment}
         and status <> 'disconnected'
       order by created_at, id
     `,
     db()`
-      select id, connection_id, name, mask, type, currency, account_id, ignored
-      from bank_accounts where user_id = ${userId}
-      order by created_at, name, id
+      select b.id, b.connection_id, b.name, b.mask, b.type, b.currency,
+             b.account_id, b.ignored,
+             (select to_char(min(t.posted_on), 'YYYY-MM-DD')
+              from bank_transactions t
+              where t.bank_account_id = b.id and not t.pending) as since
+      from bank_accounts b where b.user_id = ${userId}
+      order by b.created_at, b.name, b.id
     `,
   ]);
   return connections.map((c) => ({
@@ -161,6 +225,7 @@ export async function selectConnections(
     historyComplete: Boolean(c.history_complete),
     lastSyncedAt: iso(c.last_synced_at),
     bankUpdatedAt: iso(c.bank_updated_at),
+    statements: c.statements ?? null,
     accounts: accounts
       .filter((a) => a.connection_id === c.id)
       .map(toLinkedAccount),
@@ -177,6 +242,7 @@ const toLinkedAccount = (r: Row): LinkedBankAccount => ({
   currency: r.currency ?? null,
   accountId: r.account_id ?? null,
   ignored: Boolean(r.ignored),
+  since: r.since ?? null,
 });
 
 export type BankAccountValues = {
@@ -216,6 +282,7 @@ export async function upsertBankAccounts(
 }
 
 export type BankAccountRow = LinkedBankAccount & {
+  plaidAccountId: string;
   connectionId: string;
   balanceCents: number | null;
   availableCents: number | null;
@@ -228,8 +295,8 @@ export async function selectBankAccounts(
   userId: string,
 ): Promise<BankAccountRow[]> {
   const rows = await db()`
-    select b.id, b.connection_id, b.name, b.mask, b.type, b.currency,
-           b.account_id, b.ignored, b.balance_cents, b.available_cents,
+    select b.id, b.connection_id, b.plaid_account_id, b.name, b.mask, b.type,
+           b.currency, b.account_id, b.ignored, b.balance_cents, b.available_cents,
            b.limit_cents, c.institution_name
     from bank_accounts b
     join bank_connections c on c.id = b.connection_id
@@ -240,6 +307,7 @@ export async function selectBankAccounts(
   return rows.map((r) => ({
     ...toLinkedAccount(r),
     connectionId: String(r.connection_id),
+    plaidAccountId: String(r.plaid_account_id),
     balanceCents: cents(r.balance_cents),
     availableCents: cents(r.available_cents),
     limitCents: cents(r.limit_cents),

@@ -49,7 +49,7 @@ describe("linked banks on the Accounts page", () => {
     expect(paused).toContain("so these are paused");
     expect(paused).toContain("No new expenses or balances come in");
     expect(paused).toContain("Disconnect");
-    expect(paused).not.toContain("Sync now");
+    expect(paused).not.toContain("Catch up");
   });
 
   it("shows the bank's record on Spending until there's a receipt", async () => {

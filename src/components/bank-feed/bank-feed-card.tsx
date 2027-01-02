@@ -16,17 +16,19 @@ import {
   type BankConnection,
   canImport,
   countBanks,
+  type LinkedBankAccount,
   MAX_BANKS,
   OUTCOME_LABELS,
 } from "@/lib/bank-feed";
+import { statementMonths } from "@/lib/bank-statement";
 import { formatMoney } from "@/lib/money";
-import { TIME_ZONE } from "@/lib/month";
+import { monthLabel, TIME_ZONE } from "@/lib/month";
 import {
   BankAccountPicker,
   DisconnectButton,
   LinkBankButton,
   ReconnectButton,
-  RefreshWhileSyncing,
+  RefreshData,
   SyncNowButton,
 } from "./bank-feed-controls";
 
@@ -36,6 +38,11 @@ const when = new Intl.DateTimeFormat("en-CA", {
   hour: "numeric",
   minute: "2-digit",
   timeZone: TIME_ZONE,
+});
+
+const day = new Intl.DateTimeFormat("en-CA", {
+  dateStyle: "medium",
+  timeZone: "UTC",
 });
 
 function statusLine(c: BankConnection, paused: boolean) {
@@ -49,12 +56,52 @@ function statusLine(c: BankConnection, paused: boolean) {
     return "The last sync didn’t work. Budget tries again by itself.";
   }
   if (!c.lastSyncedAt) return "Waiting for the bank’s first transactions.";
+  if (!c.historyComplete && c.accounts.every((a) => a.since === null)) {
+    return "Waiting for the bank’s transactions. They usually take a few minutes, sometimes hours, and come in by themselves.";
+  }
   const updated = c.bankUpdatedAt
     ? `Up to date as of ${when.format(new Date(c.bankUpdatedAt))}.`
     : "";
   return c.historyComplete
     ? updated
     : `${updated} Older history is still on its way.`;
+}
+
+/** How far back an account goes, with a statement for each finished month. */
+function BankStatements({
+  bank,
+  since,
+}: {
+  bank: LinkedBankAccount;
+  since: string;
+}) {
+  const months = statementMonths(since);
+  return (
+    <div className="text-muted-foreground text-xs">
+      <p>History back to {day.format(new Date(`${since}T00:00:00Z`))}</p>
+      {months.length > 0 ? (
+        <details>
+          <summary className="cursor-pointer py-1 underline underline-offset-4">
+            Monthly statements ({months.length})
+          </summary>
+          <ul className="flex max-h-40 flex-wrap gap-x-3 gap-y-1 overflow-y-auto py-1">
+            {months.map((m) => (
+              <li key={m}>
+                <a
+                  href={`/api/bank-statements/${bank.id}?month=${m}`}
+                  download
+                  aria-label={`${bank.name} statement for ${monthLabel(m)}, PDF`}
+                  className="underline underline-offset-4"
+                >
+                  {monthLabel(m, "short")}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </div>
+  );
 }
 
 /**
@@ -68,6 +115,9 @@ export async function BankFeedCard({ month }: { month: Promise<string> }) {
   const { limit, connections, activity, syncing } = feed;
 
   const entitled = limit > 0;
+  const waiting = connections
+    .slice(0, limit)
+    .some((c) => c.status === "ok" && !c.historyComplete);
   const extra = connections.length - limit;
 
   if (!entitled && connections.length === 0) {
@@ -138,7 +188,7 @@ export async function BankFeedCard({ month }: { month: Promise<string> }) {
         ) : null}
       </CardHeader>
       <CardContent className="grid gap-6">
-        {syncing ? <RefreshWhileSyncing /> : null}
+        {syncing || waiting ? <RefreshData slowly={!syncing} /> : null}
         {connections.map((c, index) => (
           <section key={c.id} className="grid gap-3">
             <div className="flex flex-wrap items-start justify-between gap-2">
@@ -146,11 +196,19 @@ export async function BankFeedCard({ month }: { month: Promise<string> }) {
                 <h3 className="font-medium">{c.institutionName}</h3>
                 <p className="text-muted-foreground text-sm">
                   {statusLine(c, index >= limit)}
+                  {c.statements === "unavailable"
+                    ? " This bank doesn’t share card statements."
+                    : null}
                 </p>
               </div>
               <div className="flex gap-2">
                 {c.status === "login_required" && index < limit ? (
                   <ReconnectButton id={c.id} />
+                ) : null}
+                {c.status === "ok" &&
+                c.statements === "consent" &&
+                index < limit ? (
+                  <ReconnectButton id={c.id} forStatements />
                 ) : null}
                 <DisconnectButton id={c.id} name={c.institutionName} />
               </div>
@@ -173,6 +231,9 @@ export async function BankFeedCard({ month }: { month: Promise<string> }) {
                       <p className="text-muted-foreground text-xs">
                         Choose an account to start importing.
                       </p>
+                    ) : null}
+                    {bank.accountId && bank.since ? (
+                      <BankStatements bank={bank} since={bank.since} />
                     ) : null}
                   </div>
                   {canImport(bank) ? (

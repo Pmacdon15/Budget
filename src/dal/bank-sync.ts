@@ -2,7 +2,13 @@ import "server-only";
 import { revalidateTag } from "next/cache";
 import { bankLimitOf } from "@/dal/bank-feed-access";
 import { recurringMatchFor, saveAsTakeHome } from "@/dal/pending-income";
-import { selectAccounts, setAccountBalanceIfNewer } from "@/db/accounts";
+import {
+  applyStatementDetails,
+  insertStatement,
+  selectAccounts,
+  selectStatements,
+  setAccountBalanceIfNewer,
+} from "@/db/accounts";
 import {
   type ConnectionRow,
   insertBankPending,
@@ -27,6 +33,7 @@ import {
   setConnectionWebhook,
   setCreditDetails,
   setOutcome,
+  setStatementAccess,
   takeSyncLock,
   upsertBankAccounts,
 } from "@/db/bank-feed";
@@ -37,6 +44,7 @@ import { selectPendingIncomeList } from "@/db/pending-income";
 import {
   bankAccountType,
   buildPayerMemory,
+  daysBetween,
   type FeedAction,
   isKnownIncome,
   MATCH_WINDOW_DAYS,
@@ -52,6 +60,7 @@ import {
 import {
   GONE_CODES,
   getAccounts,
+  getCardStatements,
   getItem,
   type PlaidAccount,
   PlaidError,
@@ -173,6 +182,7 @@ async function syncConnection(connection: ConnectionRow): Promise<void> {
       bankUpdatedAt,
     });
     await applyBalances(connection, bankUpdatedAt);
+    await recordCardStatements(connection, token);
 
     const url = webhookUrl();
     if (url && url !== connection.webhookUrl) {
@@ -213,6 +223,77 @@ async function applyBalances(connection: ConnectionRow, at: string) {
       a.limitCents,
       a.availableCents,
     );
+  }
+}
+
+/** Plaid's answers that won't change until the user or the bank does. */
+const STATEMENT_ACCESS: Record<string, "consent" | "unavailable"> = {
+  ADDITIONAL_CONSENT_REQUIRED: "consent",
+  PRODUCTS_NOT_SUPPORTED: "unavailable",
+  NO_LIABILITY_ACCOUNTS: "unavailable",
+  INVALID_PRODUCT: "unavailable",
+};
+
+/** An email and the bank can date the same statement a day or two apart. */
+const SAME_STATEMENT_DAYS = 3;
+
+/**
+ * Records each credit card's latest statement: balance, due date and minimum
+ * payment. Never fails the sync, as the transactions matter more.
+ */
+async function recordCardStatements(connection: ConnectionRow, token: string) {
+  const { userId } = connection;
+  if (connection.statements === "consent") return;
+  if (connection.statements === "unavailable") return;
+  const cards = (await selectBankAccounts(userId)).filter(
+    (b) =>
+      b.connectionId === connection.id &&
+      b.type === "credit_card" &&
+      b.accountId !== null &&
+      !b.ignored,
+  );
+  // Asking starts a monthly charge, so never for a bank without a card.
+  if (cards.length === 0) return;
+  try {
+    const [latest, recorded] = await Promise.all([
+      getCardStatements(token),
+      selectStatements(userId),
+    ]);
+    for (const s of latest) {
+      const card = cards.find((c) => c.plaidAccountId === s.account_id);
+      const balanceCents = toCents(s.last_statement_balance);
+      const closingDate = s.last_statement_issue_date;
+      if (!card?.accountId || balanceCents === null || !closingDate) continue;
+      const known = recorded.some(
+        (r) =>
+          r.accountId === card.accountId &&
+          Math.abs(daysBetween(r.closingDate, closingDate)) <=
+            SAME_STATEMENT_DAYS,
+      );
+      if (known) continue;
+      const values = {
+        accountId: card.accountId,
+        closingDate,
+        balanceCents,
+        minimumPaymentCents: toCents(s.minimum_payment_amount),
+        paymentDueDate: s.next_payment_due_date ?? null,
+        creditLimitCents: null,
+        availableCreditCents: null,
+        pdfPathname: null,
+        source: connection.institutionName,
+        client: "Bank feed",
+      };
+      await insertStatement(userId, values);
+      await applyStatementDetails(userId, values);
+    }
+    await setStatementAccess(connection.id, "ok");
+  } catch (error) {
+    const code = error instanceof PlaidError ? error.code : "";
+    const access = STATEMENT_ACCESS[code];
+    if (access) await setStatementAccess(connection.id, access);
+    else if (code !== "PRODUCT_NOT_READY") {
+      console.error(`reading card statements failed`, error);
+    }
   }
 }
 

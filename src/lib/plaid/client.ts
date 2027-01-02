@@ -3,8 +3,9 @@ import { z } from "zod";
 import { HISTORY_DAYS } from "@/lib/bank-feed";
 
 /*
- * The few Plaid endpoints Budget calls (https://plaid.com/docs/api/). Only
- * the Transactions product is used. The free endpoints /accounts/get and
+ * The few Plaid endpoints Budget calls (https://plaid.com/docs/api/). It uses
+ * the Transactions product, and Liabilities for banks with a credit card: a
+ * second monthly charge per bank, from the first /liabilities/get. The free endpoints /accounts/get and
  * /item/get give balances and their time, so the per-call Balance product and
  * the Transactions Refresh add-on are never charged.
  */
@@ -106,24 +107,56 @@ export async function createLinkToken(options: {
   webhookUrl: string | null;
   accessToken?: string;
 }): Promise<string> {
-  const { link_token } = await call(
-    "/link/token/create",
-    {
-      client_name: "Budget",
-      language: "en",
-      country_codes: ["CA"],
-      user: { client_user_id: options.userId },
-      ...(options.webhookUrl ? { webhook: options.webhookUrl } : {}),
-      ...(options.accessToken
-        ? { access_token: options.accessToken }
-        : {
-            products: ["transactions"],
-            transactions: { days_requested: HISTORY_DAYS },
-          }),
-    },
-    z.object({ link_token: z.string() }),
+  const create = (consent: object) =>
+    call(
+      "/link/token/create",
+      {
+        ...consent,
+        client_name: "Budget",
+        language: "en",
+        country_codes: ["CA"],
+        user: { client_user_id: options.userId },
+        ...(options.webhookUrl ? { webhook: options.webhookUrl } : {}),
+        ...(options.accessToken
+          ? { access_token: options.accessToken }
+          : {
+              products: ["transactions"],
+              transactions: { days_requested: HISTORY_DAYS },
+            }),
+      },
+      z.object({ link_token: z.string() }),
+    );
+  try {
+    // Asked for up front, and charged only once it's used.
+    const r = await create({ additional_consented_products: ["liabilities"] });
+    return r.link_token;
+  } catch (error) {
+    // A Plaid plan without Liabilities must still be able to link banks.
+    if (!(error instanceof PlaidError && error.code === "INVALID_PRODUCT")) {
+      throw error;
+    }
+    return (await create({})).link_token;
+  }
+}
+
+const cardStatementSchema = z.object({
+  account_id: z.string().nullish(),
+  last_statement_balance: z.number().nullish(),
+  last_statement_issue_date: z.string().nullish(),
+  minimum_payment_amount: z.number().nullish(),
+  next_payment_due_date: z.string().nullish(),
+});
+
+/** Each credit card's latest statement. */
+export async function getCardStatements(accessToken: string) {
+  const r = await call(
+    "/liabilities/get",
+    { access_token: accessToken },
+    z.object({
+      liabilities: z.object({ credit: z.array(cardStatementSchema).nullish() }),
+    }),
   );
-  return link_token;
+  return r.liabilities.credit ?? [];
 }
 
 export async function exchangePublicToken(publicToken: string) {
