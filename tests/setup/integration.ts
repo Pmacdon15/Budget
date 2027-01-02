@@ -30,7 +30,20 @@ vi.mock("@clerk/nextjs/server", async () => {
           if (billing.deleted.has(id)) {
             throw Object.assign(new Error("Not found"), { status: 404 });
           }
-          return { id };
+          const address = billing.emails.get(id);
+          return {
+            id,
+            emailAddresses: address
+              ? [
+                  {
+                    emailAddress: address.email,
+                    verification: {
+                      status: address.verified ? "verified" : "unverified",
+                    },
+                  },
+                ]
+              : [],
+          };
         },
       },
       billing: {

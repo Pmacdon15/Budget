@@ -119,6 +119,7 @@ Hidden until these are set:
 | `PLAID_ENV` | `production`, or `sandbox` (the default) for Plaid's fake banks. Use sandbox outside production. |
 | `BANK_TOKEN_KEY` | 32 random bytes in hex or base64 (`openssl rand -hex 32`). Encrypts each bank's token. Lose it and every bank has to be linked again. |
 
+- **Admins:** the verified emails in `ADMIN_EMAILS` (comma-separated) get 5 banks and AI receipt reading without a plan (`src/dal/admin.ts`). Handy before billing is live. Redeploy after changing it.
 - **Who gets it:** anyone whose plan in Clerk Billing has the feature `banks_1`, `banks_3` or `banks_5`, which allow that many banks (`src/dal/bank-feed-access.ts`). Create three **user** plans in the Clerk dashboard and put one feature on each. People upgrade on `/plans`. The check is in `syncBanks`, so nothing syncs without it. When a plan ends, its banks are paused: still linked, but no expenses or balances come in until a plan covers them again, and then they catch up. A smaller plan pauses the newest banks. Plaid may keep charging for a paused bank until it's disconnected.
 - **Updates:** Plaid calls `/api/plaid/webhook` (signature checked) when a bank has something new, and a daily cron job catches what was missed. It also disconnects, at Plaid too, the banks of deleted accounts.
 - **Code:** `src/lib/bank-feed.ts` decides what each transaction becomes, `src/dal/bank-sync.ts` reads the banks and writes the entries.

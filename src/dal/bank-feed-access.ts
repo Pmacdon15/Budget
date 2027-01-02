@@ -1,17 +1,20 @@
 import "server-only";
 import { auth, clerkClient } from "@clerk/nextjs/server";
-import { bankLimit } from "@/lib/bank-feed";
+import { isAdmin, isAdminUser } from "@/dal/admin";
+import { bankLimit, MAX_BANKS } from "@/lib/bank-feed";
 
 /*
  * How many banks someone may link: their Clerk plan has the feature banks_1,
  * banks_3 or banks_5, or none. Which plan has which, and its price, is
- * decided in the Clerk dashboard, not here.
+ * decided in the Clerk dashboard, not here. Admins (src/dal/admin.ts) get the
+ * most any plan allows.
  */
 
 /** How many banks the signed-in user's plan allows. 0 without one. */
 export async function currentBankLimit(): Promise<number> {
-  const { has } = await auth();
-  return bankLimit((feature) => has?.({ feature }) ?? false);
+  const { has, userId } = await auth();
+  const limit = bankLimit((feature) => has?.({ feature }) ?? false);
+  return limit < MAX_BANKS && (await isAdmin(userId)) ? MAX_BANKS : limit;
 }
 
 const status = (error: unknown) =>
@@ -53,7 +56,7 @@ export async function bankLimitOf(
 ): Promise<number | "deleted" | "unknown"> {
   const clerk = await clerkClient();
   try {
-    await clerk.users.getUser(userId);
+    if (isAdminUser(await clerk.users.getUser(userId))) return MAX_BANKS;
   } catch (error) {
     return status(error) === 404 ? "deleted" : "unknown";
   }

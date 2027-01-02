@@ -6,10 +6,13 @@ export const billing = {
   features: new Map<string, string[]>(),
   deleted: new Set<string>(),
   down: false,
+  /** Each user's email, and whether they verified it. */
+  emails: new Map<string, { email: string; verified: boolean }>(),
   reset() {
     billing.features.clear();
     billing.deleted.clear();
     billing.down = false;
+    billing.emails.clear();
   },
 };
 
