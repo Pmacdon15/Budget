@@ -41,14 +41,20 @@ export async function selectLimitHistory(
   }));
 }
 
-/** Spending (not fixed bills) per category per month, `from` to `to` inclusive. */
+/**
+ * Spending (not fixed bills) per category per month, `from` to `to` inclusive,
+ * less what others sent back for it.
+ */
 export async function selectSpendingByCategory(
   userId: string,
   from: string,
   to: string,
 ) {
   const rows = await db()`
-    select month, category, sum(amount_cents)::bigint as total
+    select month, category, sum(amount_cents - least(expenses.amount_cents, coalesce((
+             select sum(i.amount_cents) from income i
+             where i.split_expense_id = expenses.id and i.user_id = expenses.user_id
+           ), 0)))::bigint as total
     from expenses
     where user_id = ${userId} and month between ${from} and ${to}
       and fixed_item_id is null

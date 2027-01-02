@@ -8,6 +8,7 @@ import { renderWithQuery } from "../../helpers/render-with-query";
 
 vi.mock("@/actions/pending-income", () => ({
   approvePendingIncome: vi.fn(),
+  approvePendingIncomeForExpense: vi.fn(),
   rejectPendingIncome: vi.fn(),
 }));
 
@@ -91,6 +92,58 @@ describe("PendingIncomeActions", () => {
       expect(incomeActions.approvePendingIncome).toHaveBeenCalledWith(
         item.id,
         NET,
+      ),
+    );
+  });
+
+  it("marks it as a share of a picked expense", async () => {
+    vi.mocked(incomeActions.approvePendingIncomeForExpense).mockResolvedValue({
+      ok: true,
+    });
+    renderWithQuery(
+      <PendingIncomeActions
+        item={item}
+        splitTargets={[
+          {
+            kind: "expense",
+            id: RENT,
+            name: "Concert tickets",
+            date: "2026-11-20",
+            costCents: 1_000_00,
+          },
+          {
+            kind: "bill",
+            id: NET,
+            name: "Internet",
+            date: null,
+            costCents: 115_00,
+          },
+        ]}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Split…" }));
+    const save = await screen.findByRole("button", { name: "Mark as split" });
+    expect(save).toBeDisabled();
+
+    await user.click(screen.getByRole("radio", { name: /Internet/ }));
+    expect(
+      screen.getByText(/The extra \$665\.00 counts as take-home/),
+    ).toBeVisible();
+
+    // A search that hides the picked row also clears it from saving.
+    await user.type(screen.getByRole("searchbox"), "concert");
+    expect(screen.queryByRole("radio", { name: /Internet/ })).toBeNull();
+    expect(save).toBeDisabled();
+    await user.click(screen.getByRole("radio", { name: /Concert/ }));
+    expect(
+      screen.getByText(/Your part: \$220\.00 of \$1,000\.00/),
+    ).toBeVisible();
+    await user.click(save);
+    await waitFor(() =>
+      expect(incomeActions.approvePendingIncomeForExpense).toHaveBeenCalledWith(
+        item.id,
+        RENT,
       ),
     );
   });

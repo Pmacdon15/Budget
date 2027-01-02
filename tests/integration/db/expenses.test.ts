@@ -22,6 +22,7 @@ describe("db/expenses", () => {
       id: expect.any(String),
       ...values,
       receiptId: null,
+      sharedCents: 0,
       receiptHasPhoto: false,
       unpaid: false,
       // No account: the main chequing account.

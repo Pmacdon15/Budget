@@ -23,6 +23,11 @@ export function isActive(
 const seriesOf = (item: Pick<FixedItem, "id" | "seriesId">) =>
   item.seriesId ?? item.id;
 
+/** What an expense cost the user once what others sent back is taken off. */
+export const expenseCost = (
+  expense: Pick<Expense, "amountCents" | "sharedCents">,
+) => expense.amountCents - (expense.sharedCents ?? 0);
+
 /** How a split bill stands in one month. */
 export type BillShare = {
   /** What the bill costs the user after the other person's part. */
@@ -104,13 +109,16 @@ export function totalsFor(
     income,
   );
   const incomeCents =
-    sum(income.filter((i) => i.month === month).map((i) => i.amountCents)) -
-    incomeCoveredCents;
+    sum(
+      income
+        .filter((i) => i.month === month)
+        .map((i) => i.amountCents - (i.splitExpense?.cents ?? 0)),
+    ) - incomeCoveredCents;
   const fixedCents =
     sum(fixed.filter((f) => isActive(f, month)).map((f) => f.amountCents)) -
     fixedCoveredCents;
   const variableCents = sum(
-    expenses.filter((e) => e.month === month).map((e) => e.amountCents),
+    expenses.filter((e) => e.month === month).map(expenseCost),
   );
   const spentCents = fixedCents + variableCents;
   return {
@@ -150,8 +158,8 @@ export function categoryTotals(
   for (const expense of expenses) {
     if (expense.month !== month) continue;
     const entry = get(expense.category);
-    entry.variableCents += expense.amountCents;
-    entry.totalCents += expense.amountCents;
+    entry.variableCents += expenseCost(expense);
+    entry.totalCents += expenseCost(expense);
   }
   return [...map.values()].sort((a, b) => b.totalCents - a.totalCents);
 }

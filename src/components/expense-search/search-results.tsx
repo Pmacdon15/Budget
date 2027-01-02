@@ -1,5 +1,6 @@
 import { SearchX } from "lucide-react";
 import { TableCell, TableRow } from "@/components/ui/table";
+import { expenseCost } from "@/lib/budget";
 import { formatMoney } from "@/lib/money";
 import { monthLabel } from "@/lib/month";
 import type { ExpenseSearch } from "@/lib/schemas/expense-search";
@@ -17,7 +18,7 @@ export function ExpenseSearchSummary({
   search: ExpenseSearch;
   limit: number;
 }) {
-  const total = matches.reduce((sum, e) => sum + e.amountCents, 0);
+  const total = matches.reduce((sum, e) => sum + expenseCost(e), 0);
   const where = search.allMonths
     ? "across all months"
     : `in ${monthLabel(month)}`;

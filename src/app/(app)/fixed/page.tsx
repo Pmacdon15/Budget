@@ -207,7 +207,7 @@ async function FixedBills({ month: monthPromise }: { month: Promise<string> }) {
                       </TableCell>
                       <TableCell className="text-right font-medium tabular-nums">
                         {formatMoney(yours(item))}
-                        {item.isSplit ? (
+                        {item.isSplit || splits.get(item.id)?.receivedCents ? (
                           <SplitNote item={item} split={splits.get(item.id)} />
                         ) : null}
                       </TableCell>

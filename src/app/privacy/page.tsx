@@ -42,9 +42,10 @@ export default function PrivacyPage() {
           <li>
             <strong>The budget data you enter.</strong> Fixed bills (including
             bills you split with someone), take-home pay and repeating
-            paycheques, expenses, category budgets, savings goals, and your
-            accounts (chequing, credit cards and lines of credit) with their
-            institution, last four digits, balances and transfers.
+            paycheques, expenses (including what others sent back for them),
+            category budgets, savings goals, and your accounts (chequing, credit
+            cards and lines of credit) with their institution, last four digits,
+            balances and transfers.
           </li>
           <li>
             <strong>Receipts and statements.</strong> Receipt photos and files

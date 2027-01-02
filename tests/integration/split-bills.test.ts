@@ -98,11 +98,27 @@ describe("marking income as a bill's split", () => {
     expect(overview.current.fixedCents).toBe(2_100_00 - 780_00);
   });
 
-  it("refuses a bill that isn't split, or isn't the user's, and keeps the item", async () => {
+  it("takes a one-off share of a bill that isn't set up as split", async () => {
     const plain = await rentBill(false);
-    const id = await etransfer();
-    expect(await approvePendingIncome(id, plain)).toMatchObject({ ok: false });
+    expect(await approvePendingIncome(await etransfer(), plain)).toEqual({
+      ok: true,
+    });
+    const overview = await buildMonthOverview(
+      "user_a",
+      "2026-12",
+      1,
+      "2027-06",
+    );
+    expect(overview.current.fixedCents).toBe(1_220_00);
+    expect(overview.current.incomeCents).toBe(0);
+    const text = textOf(
+      await renderPage(FixedPage({ searchParams: searchParams("2026-12") })),
+    );
+    expect(text).toContain("of $2,000.00 · Their share −$780.00 received");
+  });
 
+  it("refuses a bill that isn't the user's, and keeps the item", async () => {
+    const id = await etransfer();
     signInAs("user_b");
     const theirs = await insertFixedItem("user_b", {
       name: "Rent",

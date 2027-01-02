@@ -1,4 +1,5 @@
 import { getMonthOverview } from "@/dal/overview";
+import { expenseCost } from "@/lib/budget";
 import { categoryLabel } from "@/lib/categories";
 import { toCsv } from "@/lib/exports/csv";
 import { resolveMonth } from "@/lib/month";
@@ -19,7 +20,7 @@ export async function GET(request: Request) {
       i.receivedOn ?? month,
       i.label,
       "",
-      dollars(i.amountCents),
+      dollars(i.amountCents - (i.splitExpense?.cents ?? 0)),
     ]),
     ...fixedItems.map((f) => [
       "fixed",
@@ -33,7 +34,7 @@ export async function GET(request: Request) {
       e.spentOn,
       e.description,
       categoryLabel(e.category),
-      dollars(-e.amountCents),
+      dollars(-expenseCost(e)),
     ]),
     [],
     ["summary", month, "Take-home", "", dollars(current.incomeCents)],

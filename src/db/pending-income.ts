@@ -202,7 +202,8 @@ export async function isDepositAccount(
  * Turns the item into a take-home entry for its month and removes it from
  * review, in one statement, so approving twice can never save it twice.
  * With `splitBillSeriesId` the entry is that split bill's share: it pays the
- * bill down instead of counting as take-home. An
+ * bill down instead of counting as take-home. With `splitExpenseId` it pays
+ * the user back for that expense in the same way. An
  * attached receipt becomes a receipts row linked to the entry. The entry goes
  * into the item's account, or the primary chequing account when it names
  * none (or that account was deleted). Returns null when no row matched
@@ -213,6 +214,7 @@ export async function approvePendingIncome(
   id: string,
   splitBillSeriesId: string | null = null,
   recurringId: string | null = null,
+  splitExpenseId: string | null = null,
 ): Promise<{ incomeId: string } | null> {
   const rows = await db()`
     with taken as (
@@ -263,12 +265,13 @@ export async function approvePendingIncome(
     saved as (
       insert into income (user_id, month, label, amount_cents, received_on,
                           receipt_id, account_id, payer, source,
-                          split_bill_id, recurring_id,
+                          split_bill_id, split_expense_id, recurring_id,
                           bank_transaction_id, created_at)
       select t.user_id, t.month, t.label, t.amount_cents, t.received_on,
              (select id from saved_receipt limit 1),
              (select id from target_account),
              t.payer, t.source, ${splitBillSeriesId}::uuid,
+             ${splitExpenseId}::uuid,
              -- Linked only while that paycheque has no entry this month.
              case when not exists (
                select 1 from income i

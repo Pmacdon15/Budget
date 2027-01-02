@@ -41,6 +41,16 @@ export type IncomeEntry = {
    * instead of counting as take-home.
    */
   splitBillId?: string | null;
+  /**
+   * The expense this pays the user back for (someone's half of a dinner): it
+   * lowers that expense instead of counting as take-home.
+   */
+  splitExpense?: {
+    id: string;
+    description: string;
+    /** How much of this entry goes to the expense; the rest is take-home. */
+    cents: number;
+  } | null;
 };
 
 export type Expense = {
@@ -67,6 +77,12 @@ export type Expense = {
   accountId?: string | null;
   /** It came from a linked bank, or was matched to a charge there. */
   fromBank?: boolean;
+  /**
+   * What others sent back for it, never more than its amount. `amountCents`
+   * stays what was charged; see `expenseCost` for what it cost the user.
+   * Absent when the query didn't read it.
+   */
+  sharedCents?: number;
 };
 
 /** One expense line in a download, with what was read off its receipt. */
