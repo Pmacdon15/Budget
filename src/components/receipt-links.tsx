@@ -32,7 +32,7 @@ export const pendingReceiptFileHref = (pendingId: string, kind: ReceiptKind) =>
  * the email itself. `href` is the owner-checked route that serves it; the
  * download link adds `?download=1`. A photo opens at `photoHref` when given
  * (its own image route). A receipt with only details
- * (nothing to open) shows a plain paperclip.
+ * (nothing to open) says so.
  */
 export function ReceiptLinks({
   href,
@@ -51,13 +51,14 @@ export function ReceiptLinks({
   if (kind === "details") {
     return (
       <span
-        className={cn("text-muted-foreground", className)}
+        className={cn(
+          "whitespace-nowrap text-muted-foreground text-xs",
+          className,
+        )}
         title="Receipt details saved (no photo or file)"
       >
-        <Paperclip
-          className="size-3.5"
-          aria-label="Receipt details saved, no photo or file"
-        />
+        <span aria-hidden="true">No file</span>
+        <span className="sr-only">Receipt details saved, no photo or file</span>
       </span>
     );
   }
