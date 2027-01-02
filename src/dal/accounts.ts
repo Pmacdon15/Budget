@@ -93,11 +93,18 @@ const values = (input: AccountInput) => {
   };
 };
 
+/**
+ * A balance typed by hand. "-500" on a credit card or line of credit means
+ * $500 owed, and what's owed is stored as a positive amount.
+ */
+const typedBalance = (input: AccountInput) =>
+  isDebtType(input.type) ? Math.abs(input.balance) : input.balance;
+
 export async function createAccount(input: AccountInput) {
   const userId = await currentUserIdOrThrow();
   await insertAccount(userId, {
     ...values(input),
-    balanceCents: input.balance,
+    balanceCents: typedBalance(input),
     balanceSource: "manual",
     isPrimary: input.isPrimary,
   });
@@ -112,10 +119,13 @@ export async function updateAccount(id: string, input: AccountInput) {
   const userId = await currentUserIdOrThrow();
   const existing = await selectAccount(userId, id);
   if (!existing) throw new NotFoundError();
-  const changed = input.balance !== existing.balanceCents;
+  const changed =
+    input.balance !== existing.balanceCents ||
+    // An overdrawn balance has to become an owed one when the type switches.
+    isDebtType(input.type) !== isDebtType(existing.type);
   const updated = await updateAccountRow(userId, id, {
     ...values(input),
-    balanceCents: changed ? input.balance : undefined,
+    balanceCents: changed ? typedBalance(input) : undefined,
     isPrimary: input.isPrimary,
   });
   if (!updated) throw new NotFoundError();

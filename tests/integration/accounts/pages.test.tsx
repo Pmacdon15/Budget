@@ -11,7 +11,7 @@ import { GET as statementPdf } from "@/app/api/statements/[id]/pdf/route";
 import { insertIncome } from "@/db/income";
 import type { AccountFormValues } from "@/lib/accounts";
 import { currentMonth } from "@/lib/month";
-import { recordStatement } from "@/mcp/account-tools";
+import { recordStatement, updateAccountBalance } from "@/mcp/account-tools";
 import { signInAs, signOut } from "../../helpers/auth";
 import {
   pendingSearchParams,
@@ -101,12 +101,38 @@ describe("Accounts page", () => {
         ).matchAll(red),
       ].map((m) => m[1]);
 
-    await createAccount({ ...visa, balance: "-20" });
+    await createAccount({ ...visa, balance: "0" });
+    await updateAccountBalance(caller, {
+      institution: "RBC",
+      last_four: "1234",
+      balance: -20,
+      source: "RBC",
+    });
+    expect(await render(AccountsPage)).toContain("In credit");
     expect(await redAmounts()).toEqual([]);
 
     await createAccount({ ...visa, name: "Amex", lastFour: "5678" });
     // The combined total, then the card itself.
     expect(await redAmounts()).toEqual(["$3,980.00", "$4,000.00"]);
+  });
+
+  it("counts a minus typed on a card or line of credit as owed", async () => {
+    await createAccount({ ...visa, balance: "-1,272.40" });
+    await createAccount({
+      name: "Line",
+      type: "line_of_credit",
+      balance: "-19,763.03",
+    });
+    const html = await renderPage(
+      AccountsPage({ searchParams: searchParams() }),
+    );
+    expect(textOf(html)).not.toContain("In credit");
+    const red = [...html.matchAll(/text-rose-600[^>]*>([^<]*)/g)];
+    expect(red.map((m) => m[1]).sort()).toEqual([
+      "$1,272.40",
+      "$19,763.03",
+      "$21,035.43",
+    ]);
   });
 
   it("links a statement's PDF for download", async () => {
@@ -157,7 +183,7 @@ describe("leftover spend on the Overview, Report and CSV", () => {
     await takeHome();
     await createAccount({ name: "Everyday", type: "chequing", balance: "200" });
     await createAccount({ name: "Joint", type: "chequing", balance: "-500" });
-    await createAccount({ ...visa, balance: "-100" }); // a card in credit doesn't help
+    await createAccount({ ...visa, balance: "-100" }); // a minus on a card never touches chequing
     const text = await render(OverviewPage);
     expect(text).toContain("Chequing is below zero");
     expect(text).toMatch(/Left over \$0\.00/);

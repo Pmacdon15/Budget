@@ -124,7 +124,7 @@ export function AccountDialog({
         htmlFor="account-balance"
         hint={
           debt
-            ? "What you owe now. Higher means you owe more."
+            ? "What you owe now, with or without a minus."
             : "What the account shows now. Negative if overdrawn."
         }
       >
