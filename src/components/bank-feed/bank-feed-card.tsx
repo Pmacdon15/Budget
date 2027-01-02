@@ -56,12 +56,17 @@ function statusLine(c: BankConnection, paused: boolean) {
     return "The last sync didn’t work. Budget tries again by itself.";
   }
   if (!c.lastSyncedAt) return "Waiting for the bank’s first transactions.";
-  if (!c.historyComplete && c.accounts.every((a) => a.since === null)) {
+  const updated = c.bankUpdatedAt
+    ? `Up to date as of ${when.format(new Date(c.bankUpdatedAt)).replace(/\.$/, "")}.`
+    : "";
+  const waiting =
+    !c.historyComplete && c.accounts.every((a) => a.since === null);
+  if (c.notResponding) {
+    return `${c.institutionName} isn’t answering right now, so ${waiting ? "its transactions haven’t" : "nothing new has"} come in. Budget keeps checking, and you don’t need to link it again.`;
+  }
+  if (waiting) {
     return "Waiting for the bank’s transactions. They usually take a few minutes, sometimes hours, and come in by themselves.";
   }
-  const updated = c.bankUpdatedAt
-    ? `Up to date as of ${when.format(new Date(c.bankUpdatedAt))}.`
-    : "";
   return c.historyComplete
     ? updated
     : `${updated} Older history is still on its way.`;

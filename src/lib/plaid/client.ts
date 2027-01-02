@@ -179,7 +179,7 @@ export async function getAccounts(
   return r.accounts;
 }
 
-/** The bank's id and name, and when Plaid last heard from it. */
+/** The bank's id and name, and when Plaid last heard from it, or failed to. */
 export async function getItem(accessToken: string) {
   const r = await call(
     "/item/get",
@@ -192,16 +192,24 @@ export async function getItem(accessToken: string) {
       status: z
         .object({
           transactions: z
-            .object({ last_successful_update: z.string().nullish() })
+            .object({
+              last_successful_update: z.string().nullish(),
+              last_failed_update: z.string().nullish(),
+            })
             .nullish(),
         })
         .nullish(),
     }),
   );
+  const updatedAt = r.status?.transactions?.last_successful_update ?? null;
+  const failedAt = r.status?.transactions?.last_failed_update ?? null;
   return {
     institutionId: r.item.institution_id ?? null,
     institutionName: r.item.institution_name ?? null,
-    updatedAt: r.status?.transactions?.last_successful_update ?? null,
+    updatedAt,
+    notResponding:
+      failedAt !== null &&
+      (updatedAt === null || Date.parse(failedAt) > Date.parse(updatedAt)),
   };
 }
 

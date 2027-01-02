@@ -1,5 +1,6 @@
 import "server-only";
 import { clerkClient } from "@clerk/nextjs/server";
+import { unstable_rethrow } from "next/navigation";
 
 /*
  * Admins get every paid feature without a plan. They're the emails in
@@ -35,8 +36,10 @@ export async function isAdmin(userId: string | null): Promise<boolean> {
   try {
     const clerk = await clerkClient();
     return isAdminUser(await clerk.users.getUser(userId));
-  } catch {
-    console.error("reading a user from Clerk failed");
+  } catch (error) {
+    // Next.js ending a prerender early isn't Clerk failing.
+    unstable_rethrow(error);
+    console.error("reading a user from Clerk failed", error);
     return false;
   }
 }

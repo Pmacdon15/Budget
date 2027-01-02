@@ -584,6 +584,8 @@ export type BankConnection = {
   lastSyncedAt: string | null;
   bankUpdatedAt: string | null;
   statements: BankStatementAccess | null;
+  /** Plaid's last try at this bank failed. It tries again by itself. */
+  notResponding: boolean;
   accounts: LinkedBankAccount[];
 };
 

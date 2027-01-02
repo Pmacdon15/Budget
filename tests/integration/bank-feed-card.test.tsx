@@ -44,6 +44,9 @@ describe("linked banks on the Accounts page", () => {
     expect(text).toContain("Choose an account to start importing.");
     expect(text).toContain("Not imported yet");
 
+    await rows("update bank_connections set error_code = 'NOT_RESPONDING'");
+    expect(await page()).toContain("BMO isn’t answering right now");
+
     billing.features.clear();
     const paused = await page();
     expect(paused).toContain("so these are paused");
