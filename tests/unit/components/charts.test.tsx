@@ -1,4 +1,5 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { CategoryBars } from "@/components/charts/category-bars";
 import { HistoryChart } from "@/components/charts/history-chart";
@@ -40,6 +41,32 @@ describe("SpendingDonut", () => {
     ).toBeVisible();
     expect(within(items[1] as HTMLElement).getByText("25%")).toBeVisible();
     expect(within(items[1] as HTMLElement).getByText("$500.00")).toBeVisible();
+  });
+
+  it("shows a bigger chart while the pointer is over the donut", async () => {
+    const user = userEvent.setup();
+    render(<SpendingDonut categories={categories} />);
+    const donut = screen.getByRole("button", {
+      name: "Enlarge spending chart",
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await user.hover(donut);
+    const popup = await screen.findByRole("dialog", {
+      name: "Spending by category",
+    });
+    expect(popup.querySelector('[data-slot="chart"]')).not.toBeNull();
+
+    await user.unhover(donut);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("opens the bigger chart from the keyboard", async () => {
+    const user = userEvent.setup();
+    render(<SpendingDonut categories={categories} />);
+    await user.tab();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 });
 
