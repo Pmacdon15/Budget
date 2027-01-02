@@ -45,7 +45,13 @@ const asOfParams = (asOf: BalanceAsOf) => ({
 
 function toAccount(r: Row): Account {
   const type = r.type as AccountType;
-  const enteredCents = Number(r.balance_cents);
+  const savedCents = Number(r.balance_cents);
+  // Someone typing "-500" for a credit card means they owe $500. Only a bank
+  // or an AI app, which report what's owed, mean a card in credit by it.
+  const enteredCents =
+    isDebtType(type) && r.balance_source === "manual"
+      ? Math.abs(savedCents)
+      : savedCents;
   const spentSinceCents = Number(r.spent_since_cents ?? 0);
   const inCents = Number(r.transfers_in_cents ?? 0);
   const outCents = Number(r.transfers_out_cents ?? 0);
