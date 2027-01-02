@@ -76,7 +76,12 @@ async function recordedPaychequeMatch(
 ): Promise<IncomeDuplicateMatch | null> {
   const recorded = recordedRecurringFor(
     await selectRecurringCandidates(userId, input.date.slice(0, 7)),
-    { payer: input.payer, label: input.label ?? input.payer, amountCents },
+    {
+      payer: input.payer,
+      label: input.label ?? input.payer,
+      amountCents,
+      receivedOn: input.date,
+    },
   );
   if (!recorded) return null;
   const entry = await selectIncomeById(userId, recorded.incomeId);

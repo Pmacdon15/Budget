@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { currentUserIdOrThrow, requireUserId } from "@/dal/auth";
 import { NotFoundError } from "@/dal/errors";
+import { linkRecordedDeposits } from "@/dal/recurring-income";
 import {
   deleteIncomeRow,
   insertIncome,
@@ -40,12 +41,14 @@ const values = (input: IncomeInput) => ({
 export async function createIncome(input: IncomeInput) {
   const userId = await currentUserIdOrThrow();
   await insertIncome(userId, values(input));
+  await linkRecordedDeposits(userId, input.month);
 }
 
 export async function updateIncome(id: string, input: IncomeInput) {
   const userId = await currentUserIdOrThrow();
   const updated = await updateIncomeRow(userId, id, values(input));
   if (!updated) throw new NotFoundError();
+  await linkRecordedDeposits(userId, input.month);
 }
 
 export async function deleteIncome(id: string) {

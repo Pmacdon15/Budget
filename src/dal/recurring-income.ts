@@ -5,18 +5,23 @@ import { NotFoundError } from "@/dal/errors";
 import {
   deleteRecurringRow,
   deleteSkip,
+  followLatestDeposit,
   insertRecurring,
   insertRecurringDeposit,
   insertSkip,
+  linkDeposit,
   selectRecurring,
   selectRecurringBetween,
+  selectRecurringCandidates,
   selectRecurringForMonth,
+  selectUnlinkedDeposits,
   setRecurringEndMonth,
   updateRecurringValues,
 } from "@/db/recurring-income";
 import { addMonths } from "@/lib/month";
 import {
   isActiveIn,
+  pairRecordedDeposits,
   type RecordRecurringIncomeInput,
   type RecurringIncome,
   type RecurringIncomeForMonth,
@@ -62,6 +67,24 @@ async function ownRecurring(
   return item;
 }
 
+/**
+ * Links take-home already recorded in `month` to the repeating paycheques it
+ * is, whose usual amount follows it. Run after either side changes, so the
+ * user never has to add pay that's already there.
+ */
+export async function linkRecordedDeposits(userId: string, month: string) {
+  const candidates = await selectRecurringCandidates(userId, month);
+  if (!candidates.some((c) => !c.added && !c.skipped)) return;
+  const pairs = pairRecordedDeposits(
+    candidates,
+    await selectUnlinkedDeposits(userId, month),
+  );
+  for (const { recurringId, incomeId } of pairs) {
+    await linkDeposit(userId, recurringId, incomeId);
+    await followLatestDeposit(userId, recurringId);
+  }
+}
+
 /** Starts a repeating paycheque from `input.month`. */
 export async function createRecurringIncome(input: RecurringIncomeInput) {
   const userId = await currentUserIdOrThrow();
@@ -70,6 +93,7 @@ export async function createRecurringIncome(input: RecurringIncomeInput) {
     amountCents: input.amount,
     startMonth: input.month,
   });
+  await linkRecordedDeposits(userId, input.month);
 }
 
 /** Changes the usual name and amount. Deposits already added keep what they were. */

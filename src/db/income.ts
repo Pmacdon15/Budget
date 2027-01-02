@@ -140,8 +140,15 @@ export async function updateIncomeRow(
   values: IncomeValues,
 ): Promise<boolean> {
   const rows = await db()`
-    update income
-    set month = ${values.month}, label = ${values.label},
+    update income i
+    set month = ${values.month},
+        -- Moved to a month its paycheque already has: it's separate pay there.
+        recurring_id = case when exists (
+          select 1 from income x
+          where x.recurring_id = i.recurring_id and x.month = ${values.month}
+            and x.id <> i.id
+        ) then null else i.recurring_id end,
+        label = ${values.label},
         amount_cents = ${values.amountCents}, received_on = ${values.receivedOn}
     where id = ${id} and user_id = ${userId}
     returning id
@@ -199,8 +206,15 @@ export async function updateIncomeDetails(
   values: IncomeValues & { payer: string | null; accountId: string | null },
 ): Promise<boolean> {
   const rows = await db()`
-    update income
-    set month = ${values.month}, label = ${values.label},
+    update income i
+    set month = ${values.month},
+        -- Moved to a month its paycheque already has: it's separate pay there.
+        recurring_id = case when exists (
+          select 1 from income x
+          where x.recurring_id = i.recurring_id and x.month = ${values.month}
+            and x.id <> i.id
+        ) then null else i.recurring_id end,
+        label = ${values.label},
         amount_cents = ${values.amountCents}, received_on = ${values.receivedOn},
         payer = ${values.payer}, account_id = ${values.accountId}
     where id = ${id} and user_id = ${userId}

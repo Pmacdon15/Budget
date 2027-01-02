@@ -88,6 +88,9 @@ export function RecurringIncomeRow({
           ) : null}
         </div>
         <p className="text-muted-foreground text-xs tabular-nums">
+          {status.state === "added" && status.receivedOn
+            ? `${status.receivedOn} · `
+            : null}
           {status.state === "added"
             ? status.amountCents === item.amountCents
               ? `Added ${formatMoney(status.amountCents)}`

@@ -16,7 +16,10 @@ import {
   selectPendingIncomeItem,
   selectPendingIncomeList,
 } from "@/db/pending-income";
-import { selectRecurringCandidates } from "@/db/recurring-income";
+import {
+  followLatestDeposit,
+  selectRecurringCandidates,
+} from "@/db/recurring-income";
 import { MATCH_WINDOW_DAYS } from "@/lib/bank-feed";
 import type { PendingIncome } from "@/lib/pending-income";
 import { deleteReceiptImage } from "@/lib/receipt-store";
@@ -97,7 +100,7 @@ export async function approveIncome(id: string, splitBillId?: string | null) {
 /**
  * Saves `userId`'s item as take-home. Like a fixed bill's payment, a deposit
  * that is a repeating paycheque counts as that paycheque for its month,
- * filling in the one added by hand.
+ * filling in the one added by hand, and its usual amount follows the deposit.
  */
 export async function saveAsTakeHome(
   userId: string,
@@ -113,12 +116,14 @@ export async function saveAsTakeHome(
     if (filled) {
       // The entry kept the pay stub the user attached: the deposit's copy goes.
       await Promise.all(filled.unusedFiles.map((p) => deleteReceiptImage(p)));
+      await followLatestDeposit(userId, match.recurringId);
       return;
     }
   }
   if (!(await approvePendingIncome(userId, id, null, match?.recurringId))) {
     throw new NotFoundError(GONE);
   }
+  if (match) await followLatestDeposit(userId, match.recurringId);
 }
 
 /**
