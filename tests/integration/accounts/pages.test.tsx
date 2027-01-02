@@ -92,6 +92,23 @@ describe("Accounts page", () => {
     expect(text).toContain("Record transfer");
   });
 
+  it("shows what's owed in red, but not a card that's in credit", async () => {
+    const red = /text-rose-600[^>]*>([^<]*)/g;
+    const redAmounts = async () =>
+      [
+        ...(
+          await renderPage(AccountsPage({ searchParams: searchParams() }))
+        ).matchAll(red),
+      ].map((m) => m[1]);
+
+    await createAccount({ ...visa, balance: "-20" });
+    expect(await redAmounts()).toEqual([]);
+
+    await createAccount({ ...visa, name: "Amex", lastFour: "5678" });
+    // The combined total, then the card itself.
+    expect(await redAmounts()).toEqual(["$3,980.00", "$4,000.00"]);
+  });
+
   it("links a statement's PDF for download", async () => {
     await createAccount(visa);
     await recordStatement(caller, {

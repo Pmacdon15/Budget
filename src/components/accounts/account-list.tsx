@@ -99,7 +99,12 @@ export async function AccountsSummary({ month }: Props) {
         <Card size="sm">
           <CardContent className="grid gap-1">
             <p className="text-muted-foreground text-sm">Owed on credit</p>
-            <p className="font-semibold text-2xl tabular-nums tracking-tight">
+            <p
+              className={cn(
+                "font-semibold text-2xl tabular-nums tracking-tight",
+                owed > 0 && "text-rose-600 dark:text-rose-400",
+              )}
+            >
               {formatMoney(owed)}
             </p>
             <p className="text-muted-foreground text-xs">
@@ -170,7 +175,10 @@ function AccountCard({
 }) {
   const note = balanceNote(account);
   const debit = balanceDebitLabel(account);
-  const negative = !isDebtType(account.type) && account.balanceCents < 0;
+  // Red for money owed: a debt above zero, or chequing below it.
+  const inTheRed = isDebtType(account.type)
+    ? account.balanceCents > 0
+    : account.balanceCents < 0;
   const details = [
     account.creditLimitCents != null
       ? { label: "Credit limit", value: formatMoney(account.creditLimitCents) }
@@ -219,12 +227,12 @@ function AccountCard({
           <p
             className={cn(
               "flex items-center gap-2 font-semibold text-2xl tabular-nums tracking-tight",
-              negative && "text-rose-600 dark:text-rose-400",
+              inTheRed && "text-rose-600 dark:text-rose-400",
             )}
           >
             {formatBalance(account)}
             {note ? (
-              <Badge variant={negative ? "destructive" : "outline"}>
+              <Badge variant={inTheRed ? "destructive" : "outline"}>
                 {note}
               </Badge>
             ) : null}
