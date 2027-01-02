@@ -6,7 +6,11 @@ import {
   tokens,
 } from "@/lib/bill-matching";
 import type { Category } from "@/lib/categories";
-import { type MerchantMemory, rememberedCategory } from "@/lib/merchant-memory";
+import {
+  type MerchantMemory,
+  merchantKey,
+  rememberedCategory,
+} from "@/lib/merchant-memory";
 import { monthOfDate } from "@/lib/month";
 
 /*
@@ -25,8 +29,9 @@ import { monthOfDate } from "@/lib/month";
  *    Review. A receipt is attached later (src/dal/bank-receipts.ts).
  * 4. Half of a transfer (a payment to a card that isn't linked yet) is held
  *    until its other half shows up: it isn't spending.
- * 5. Only a deposit waits on Review, since it may be take-home or someone
- *    paying the user back.
+ * 5. A deposit goes to Review, since it may be take-home or someone paying the
+ *    user back. One that is surely take-home (`isKnownIncome`, or a repeating
+ *    paycheque) is then approved by itself.
  */
 
 /**
@@ -510,6 +515,48 @@ export function planImport(
     );
   }
   return actions;
+}
+
+/* ---------- Take-home ---------- */
+
+/** Plaid's codes for pay, pensions, benefits and interest, not its "other". */
+const INCOME_CODE = /^INCOME_(?!OTHER)/;
+const PAYROLL_NAME = /\b(payroll|salary|paie)\b/i;
+/** Anyone can send one, for anything, so its name alone proves nothing. */
+const E_TRANSFER = /\be-?\s?(transfer|trf|tfr)\b|\binterac\b|\bvirement\b/i;
+
+/** A saved take-home entry, or a share of a split, as the memory reads it. */
+export type PayerChoice = { names: (string | null)[]; takeHome: boolean };
+
+/** Payer → whether their last payment was take-home. `choices`: newest first. */
+export function buildPayerMemory(
+  choices: Iterable<PayerChoice>,
+): Map<string, boolean> {
+  const memory = new Map<string, boolean>();
+  for (const { names, takeHome } of choices) {
+    for (const name of names) {
+      const key = merchantKey(name);
+      if (key && !memory.has(key)) memory.set(key, takeHome);
+    }
+  }
+  return memory;
+}
+
+/**
+ * Whether a deposit is surely take-home: the last one from this payer was, or
+ * the bank says it's pay. Anything else needs the user.
+ */
+export function isKnownIncome(
+  tx: Pick<FeedTransaction, "name" | "merchant" | "plaidCategory">,
+  memory: ReadonlyMap<string, boolean>,
+): boolean {
+  if (E_TRANSFER.test(tx.name)) return false;
+  const label = transactionLabel(tx);
+  if (!isGenericName(label)) {
+    const last = memory.get(merchantKey(label) ?? "");
+    if (last !== undefined) return last;
+  }
+  return INCOME_CODE.test(tx.plaidCategory ?? "") || PAYROLL_NAME.test(tx.name);
 }
 
 /* ---------- What the Accounts page shows ---------- */

@@ -17,11 +17,14 @@ import {
   startLink,
 } from "@/dal/bank-feed";
 import { syncBanks } from "@/dal/bank-sync";
+import { approveIncome } from "@/dal/pending-income";
 import { insertAccount, selectAccounts } from "@/db/accounts";
 import { takeSyncLock } from "@/db/bank-feed";
 import { insertExpense, updateExpenseRow } from "@/db/expenses";
 import { insertFixedItem } from "@/db/fixed-items";
+import { insertIncome } from "@/db/income";
 import { insertPendingExpense } from "@/db/pending-expenses";
+import { insertRecurring } from "@/db/recurring-income";
 import { deleteExpenseKeepingUndo, restoreExpense } from "@/db/undo";
 import { newReceiptImagePathname } from "@/lib/receipt-image";
 import type { ExpenseFormValues } from "@/lib/schemas";
@@ -256,18 +259,150 @@ describe("importing", () => {
     expect(await expenses()).toHaveLength(0);
   });
 
-  it("sends deposits to Review and skips refunds", async () => {
+  const takeHome = () =>
+    rows(
+      "select label, amount_cents, account_id, recurring_id from income order by received_on, label",
+    );
+  const waiting = async () =>
+    (await rows("select label from pending_income order by label")).map(
+      (r) => r.label,
+    );
+  const outcome = async (label: string) =>
+    (
+      await rows(
+        `select distinct outcome from bank_transactions where name = '${label}'`,
+      )
+    ).map((r) => r.outcome);
+
+  it("adds pay to take-home by itself, and leaves the rest on Review", async () => {
     plaid.banks.set(
       "td",
       td([
         tx("t1", "c1", -1500, D, "ACME PAYROLL"),
+        tx("t2", "c1", -900, D, "CANADA CCB", {
+          personal_finance_category: { detailed: "INCOME_GOVERNMENT_BENEFITS" },
+        }),
+        tx("t3", "c1", -50, D, "INTERAC E-TRANSFER SAM", {
+          personal_finance_category: { detailed: "INCOME_SALARY" },
+        }),
+        tx("t4", "c1", -75, D, "NORTHWIND LTD"),
+      ]),
+    );
+    await link();
+    expect(await takeHome()).toEqual([
+      expect.objectContaining({
+        label: "ACME PAYROLL",
+        amount_cents: 150_000,
+        account_id: cheq,
+      }),
+      expect.objectContaining({ label: "CANADA CCB", amount_cents: 90_000 }),
+    ]);
+    expect(await waiting()).toEqual([
+      "INTERAC E-TRANSFER SAM",
+      "NORTHWIND LTD",
+    ]);
+    expect(await outcome("ACME PAYROLL")).toEqual(["added"]);
+    expect(await outcome("NORTHWIND LTD")).toEqual(["review"]);
+    // The bank's own balance already has the pay in it.
+    const accounts = await selectAccounts(USER);
+    expect(accounts.find((a) => a.id === cheq)?.balanceCents).toBe(123_456);
+
+    await syncBanks(USER);
+    expect(await takeHome()).toHaveLength(2);
+  });
+
+  it("learns a payer from Review, for what waits and what comes next", async () => {
+    plaid.banks.set(
+      "td",
+      td([
+        tx("t1", "c1", -75, day(20), "NORTHWIND LTD"),
+        tx("t2", "c1", -80, D, "NORTHWIND LTD"),
+      ]),
+    );
+    await link();
+    expect(await takeHome()).toHaveLength(0);
+    const [first] = await rows(
+      "select id from pending_income order by received_on",
+    );
+    await approveIncome(String(first?.id));
+    plaid.banks
+      .get("td")
+      ?.pages.push({ added: [tx("t3", "c1", -90, day(1), "NORTHWIND LTD")] });
+    await syncBanks(USER);
+    expect((await takeHome()).map((i) => i.amount_cents)).toEqual([
+      7500, 8000, 9000,
+    ]);
+    expect(await waiting()).toEqual([]);
+  });
+
+  it("keeps asking about someone whose last payment was a share of a bill", async () => {
+    plaid.banks.set("td", td([tx("t1", "c1", -75, day(9), "PAT SMITH")]));
+    await link();
+    const bill = await insertFixedItem(USER, {
+      name: "Rent",
+      category: "Housing",
+      amountCents: 150_000,
+      dueDay: 1,
+      startMonth: "2020-01",
+      endMonth: null,
+    });
+    const [first] = await rows("select id from pending_income");
+    await approveIncome(String(first?.id), bill);
+    plaid.banks
+      .get("td")
+      ?.pages.push({ added: [tx("t2", "c1", -75, D, "PAT SMITH")] });
+    await syncBanks(USER);
+    expect(await waiting()).toEqual(["PAT SMITH"]);
+  });
+
+  it("counts two deposits as a repeating paycheque once a month", async () => {
+    const date = "2026-11-06";
+    await insertRecurring(USER, {
+      label: "Alpine",
+      amountCents: 150_000,
+      startMonth: "2026-01",
+    });
+    plaid.banks.set(
+      "td",
+      td([
+        tx("t1", "c1", -1500, date, "ALPINE GASES LTD"),
+        tx("t2", "c1", -1490, "2026-11-20", "ALPINE GASES LTD"),
+      ]),
+    );
+    await link();
+    const pay = await takeHome();
+    expect(pay.map((i) => i.amount_cents)).toEqual([150_000, 149_000]);
+    expect(pay.map((i) => i.recurring_id !== null)).toEqual([true, false]);
+  });
+
+  it("asks when the same amount was already typed in that month", async () => {
+    await insertIncome(USER, {
+      month: "2026-11",
+      label: "Pay",
+      amountCents: 150_000,
+      receivedOn: null,
+    });
+    plaid.banks.set(
+      "td",
+      td([tx("t1", "c1", -1500, "2026-11-06", "ACME PAYROLL")]),
+    );
+    await link();
+    expect(await takeHome()).toHaveLength(1);
+    expect(await waiting()).toEqual(["ACME PAYROLL"]);
+  });
+
+  it("sends deposits to Review and skips refunds", async () => {
+    plaid.banks.set(
+      "td",
+      td([
+        tx("t1", "c1", -1500, D, "ACME LTD"),
         tx("t2", "v1", -20, D, "AMAZON REFUND"),
       ]),
     );
     await link();
     expect(
       await rows("select label, amount_cents from pending_income"),
-    ).toEqual([{ label: "ACME PAYROLL", amount_cents: 150_000 }]);
+    ).toEqual([{ label: "ACME LTD", amount_cents: 150_000 }]);
     expect(await expenses()).toHaveLength(0);
   });
 

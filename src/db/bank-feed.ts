@@ -14,6 +14,7 @@ import type {
   KnownPending,
   KnownTransfer,
   LinkedBankAccount,
+  PayerChoice,
 } from "@/lib/bank-feed";
 
 /** Raw SQL for linked banks and their transactions. Callers handle auth and rules. */
@@ -689,6 +690,72 @@ export async function insertBankPendingIncome(
            'Bank feed', tx.id
     from tx
     on conflict (bank_transaction_id) do nothing
+  `;
+}
+
+/**
+ * Deposits a bank reported that still wait on Review, oldest first. `unclear`
+ * when take-home that isn't tied to a bank yet has the same amount that month:
+ * it may be the same money, so only the user can say.
+ */
+export async function selectWaitingDeposits(userId: string) {
+  const rows = await db()`
+    select p.id, p.bank_transaction_id, t.name, t.merchant,
+           t.plaid_category,
+           exists (
+             select 1 from income i
+             where i.user_id = p.user_id and i.bank_transaction_id is null
+               and i.amount_cents = p.amount_cents
+               and i.month = to_char(p.received_on, 'YYYY-MM')
+               -- One added by hand for a repeating paycheque gets filled in.
+               and not (i.recurring_id is not null and i.account_id is null
+                        and i.payer is null)
+           ) as unclear
+    from pending_income p
+    join bank_transactions t on t.id = p.bank_transaction_id
+    where p.user_id = ${userId}
+    order by p.received_on, p.id
+  `;
+  return rows.map((r) => ({
+    id: String(r.id),
+    transactionId: String(r.bank_transaction_id),
+    name: String(r.name),
+    merchant: r.merchant == null ? null : String(r.merchant),
+    plaidCategory: r.plaid_category == null ? null : String(r.plaid_category),
+    unclear: Boolean(r.unclear),
+  }));
+}
+
+/** Who paid the user lately, newest first, and whether it was take-home. */
+export async function selectPayerChoices(
+  userId: string,
+  limit: number,
+): Promise<PayerChoice[]> {
+  const rows = await db()`
+    select i.payer, t.merchant, t.name,
+           i.split_bill_id is null and i.split_expense_id is null as take_home
+    from income i
+    left join bank_transactions t on t.id = i.bank_transaction_id
+    where i.user_id = ${userId} and (i.payer is not null or t.id is not null)
+    order by i.received_on desc nulls last, i.created_at desc, i.id
+    limit ${limit}
+  `;
+  return rows.map((r) => ({
+    names: [r.payer, r.merchant, r.name].map((n) =>
+      n == null ? null : String(n),
+    ),
+    takeHome: Boolean(r.take_home),
+  }));
+}
+
+/** A deposit that was approved by itself reads "Added", not "Sent to Review". */
+export async function markDepositAdded(
+  userId: string,
+  transactionId: string,
+): Promise<void> {
+  await db()`
+    update bank_transactions set outcome = 'added'
+    where id = ${transactionId} and user_id = ${userId} and outcome = 'review'
   `;
 }
 

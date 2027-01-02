@@ -63,8 +63,9 @@ export function LinkBankButton({ label = "Link a bank" }: { label?: string }) {
         </DialogHeader>
         <ul className="grid list-disc gap-1.5 pl-5 text-muted-foreground text-sm">
           <li>
-            Charges go straight into your expenses, as far back as your bank
-            shares, up to two years. Deposits wait on Review.
+            Charges go straight into your expenses, and pay into your take-home,
+            as far back as your bank shares, up to two years. Deposits wait on
+            Review.
           </li>
           <li>
             Pick every account you use there, cards included, so card payments

@@ -79,7 +79,7 @@ Money you received (an Interac e-Transfer someone sent you, a direct deposit or 
 4. **Approving adds it to Take-home and to your account.** It becomes a take-home entry for its month, with the email saved as its receipt (open or download it on Take-home or in Receipts), deposited into your primary chequing account, or the chequing or savings account the assistant named with `account_id`. Only deposits dated after your balance was last entered or reported change that balance, so adding January's pay in October never throws October's balance off.
 5. **Duplicates.** The same amount on the same day, or an email already saved with other income, answers `possible_duplicate` without saving. A *"you have money waiting"* notice and its *"deposited"* confirmation are one payment.
 
-6. **Pay stubs.** A pay stub email is income for its net pay (what was deposited), from your employer, on the pay date, with the pay stub PDF kept as the receipt. The pay stub and the bank's deposit alert for the same pay are one payment.
+6. **Pay stubs.** A pay stub email is income for its net pay (what was deposited), from your employer, on the pay date, with the pay stub PDF kept as the receipt. The pay stub and the bank's deposit alert for the same pay are one payment. A linked bank adds your regular pay by itself, so the assistant attaches the pay stub to it instead.
 
 Only money that came **in** is income. An e-Transfer you sent is spending (`add_expense`), or a bill's payment (`mark_bill_paid`) when its message names the bill.
 

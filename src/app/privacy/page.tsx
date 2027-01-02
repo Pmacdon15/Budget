@@ -102,7 +102,7 @@ export default function PrivacyPage() {
             Data you send through it is stored the same way as data you enter
             yourself. Expenses, income and new accounts it adds wait on your
             Review list until you approve them, or until your linked bank
-            reports the same charge.
+            reports the same charge or pay.
           </li>
           <li>
             Budget never reads your email. If your assistant reads it to find

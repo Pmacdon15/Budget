@@ -76,8 +76,8 @@ export async function BankFeedCard({ month }: { month: Promise<string> }) {
         <CardHeader>
           <CardTitle>Link your bank</CardTitle>
           <CardDescription>
-            Your real spending and balances, added by themselves. Receipts you
-            scan or send from an AI app attach to the right charge.
+            Your real spending, pay and balances, added by themselves. Receipts
+            you scan or send from an AI app attach to the right charge.
           </CardDescription>
         </CardHeader>
         <CardFooter>
@@ -96,7 +96,7 @@ export async function BankFeedCard({ month }: { month: Promise<string> }) {
         <CardTitle>Linked banks</CardTitle>
         <CardDescription>
           {connections.length === 0
-            ? "Charges go straight into your expenses. Receipts attach to them later."
+            ? "Charges go straight into your expenses, and your pay into take-home. Receipts attach to them later."
             : entitled
               ? `${connections.length} of ${countBanks(limit)} linked.`
               : `${countBanks(connections.length)} linked.`}
