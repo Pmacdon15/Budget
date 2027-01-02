@@ -1,6 +1,6 @@
 /**
  * Daily Vercel Cron job (see vercel.json): syncs every linked bank, in case a
- * webhook was missed, and disconnects banks whose owner's plan ended.
+ * webhook was missed, and disconnects banks whose owner deleted their account.
  *
  * Like the other cron routes, CRON_SECRET is the only thing that lets a
  * request in; without it set, every call is refused.

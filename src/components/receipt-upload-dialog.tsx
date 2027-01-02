@@ -4,6 +4,7 @@ import { FileUp, Loader2 } from "lucide-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import { refreshAfterReceiptUpload } from "@/actions/expenses";
+import { ReadingNotInPlan } from "@/components/reading-not-in-plan";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -196,6 +197,8 @@ export function ReceiptUploadDialog({
               <p className="text-muted-foreground">
                 This kind of file can't be read, so the amount wasn't checked.
               </p>
+            ) : result.reading.notInPlan ? (
+              <ReadingNotInPlan />
             ) : result.reading.unavailable ? (
               <p className="text-muted-foreground">
                 Reading receipts is unavailable right now, so the amount wasn't

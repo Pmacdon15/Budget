@@ -5,6 +5,8 @@ import {
   sign,
 } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { checkDuplicateExpense } from "@/actions/duplicate-expenses";
+import { createExpense } from "@/actions/expenses";
 import { GET as cron } from "@/app/api/cron/bank-feed/route";
 import { POST as webhook } from "@/app/api/plaid/webhook/route";
 import {
@@ -21,7 +23,14 @@ import { insertExpense, updateExpenseRow } from "@/db/expenses";
 import { insertFixedItem } from "@/db/fixed-items";
 import { insertPendingExpense } from "@/db/pending-expenses";
 import { deleteExpenseKeepingUndo, restoreExpense } from "@/db/undo";
-import { addExpense, listExpenses } from "@/mcp/tools";
+import { newReceiptImagePathname } from "@/lib/receipt-image";
+import type { ExpenseFormValues } from "@/lib/schemas";
+import {
+  addExpense,
+  attachReceipt,
+  listExpenses,
+  readReceipt,
+} from "@/mcp/tools";
 import { billing, signInAs } from "../helpers/auth";
 import { card, chequing, plaid, tx, usePlaid } from "../helpers/fake-plaid";
 import { rows } from "../helpers/test-db";
@@ -375,6 +384,86 @@ describe("receipts sent through the MCP", () => {
     expect(twice.data.status).toBe("possible_duplicate");
   });
 
+  it("stands in the bank's record until the real receipt is attached", async () => {
+    const record = {
+      bank: "TD Canada Trust",
+      last_four: "9474",
+      date: D,
+      listed_as: "WHOLESALE CLUB W55",
+      amount: 80,
+    };
+    const [before] = (await listExpenses(caller, {})).data.expenses as Record<
+      string,
+      unknown
+    >[];
+    expect(before).toMatchObject({ has_receipt: false, bank_record: record });
+    const expense_id = String(before?.id);
+    expect((await readReceipt(caller, { expense_id })).data).toMatchObject({
+      receipt_kind: "bank_record",
+      bank_record: record,
+    });
+    const stranger = await readReceipt(
+      { userId: "user_b", client: null },
+      { expense_id },
+    );
+    expect(stranger.isError).toBe(true);
+
+    const attached = await attachReceipt(caller, { expense_id, ...receipt });
+    expect(attached.data.status).toBe("attached");
+    const [after] = (await listExpenses(caller, {})).data.expenses as Record<
+      string,
+      unknown
+    >[];
+    expect(after).toMatchObject({ has_receipt: true, from_bank: true });
+    expect(after).not.toHaveProperty("bank_record");
+    expect((await readReceipt(caller, { expense_id })).data.receipt_kind).toBe(
+      "email",
+    );
+  });
+
+  const scanned = () => ({
+    description: "Costco groceries",
+    category: "Groceries" as const,
+    amount: "80.00",
+    spentOn: day(4),
+    receiptImage: newReceiptImagePathname(USER),
+    receiptMerchant: "Costco Wholesale",
+    receiptTotal: "80.00",
+    accountId: visa,
+  });
+
+  it("puts a receipt scanned in Budget on the bank's expense, without a warning", async () => {
+    const form = scanned() as unknown as ExpenseFormValues;
+    expect(await checkDuplicateExpense(form)).toBeNull();
+    await createExpense(form);
+    const all = await expenses();
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({
+      description: "Costco groceries",
+      category: "Groceries",
+    });
+    expect(all[0]?.receipt_id).not.toBeNull();
+    const [e] = await rows(
+      "select to_char(spent_on, 'YYYY-MM-DD') as d from expenses",
+    );
+    expect(e?.d).toBe(D);
+
+    // It has its receipt now, so the same one again is a duplicate.
+    expect(
+      await checkDuplicateExpense(scanned() as unknown as ExpenseFormValues),
+    ).toMatchObject({ scanned: true });
+  });
+
+  it("still warns about a scan paid from another account", async () => {
+    const form = {
+      ...scanned(),
+      accountId: cheq,
+    } as unknown as ExpenseFormValues;
+    expect(await checkDuplicateExpense(form)).toMatchObject({
+      fromBank: true,
+    });
+  });
+
   it("leaves cash, other amounts and other people's charges alone", async () => {
     const cash = await addExpense(caller, {
       amount: 80,
@@ -508,46 +597,96 @@ describe("keeping up", () => {
     );
   };
 
-  it("disconnects daily who stopped paying, but not when Clerk is down", async () => {
-    plaid.banks.set("td", td([tx("t1", "v1", 5, D, "CAFE")]));
-    await link();
-    billing.features.clear();
-    billing.down = true;
-    expect(await (await runCron()).json()).toMatchObject({ disconnected: 0 });
-    expect(plaid.banks.get("td")?.removed).toBeUndefined();
+  const connections = () =>
+    rows(
+      "select status, access_token_enc is null as gone from bank_connections",
+    );
+  const balanceOf = async (id: string) =>
+    (await selectAccounts(USER)).find((a) => a.id === id)?.balanceCents;
 
-    billing.down = false;
-    expect(await (await runCron()).json()).toMatchObject({ disconnected: 1 });
-    expect(plaid.banks.get("td")?.removed).toBe(true);
+  it("imports nothing without the plan, keeps the bank, and catches up after", async () => {
+    const bank = td([tx("t1", "v1", 5, D, "CAFE")]);
+    plaid.banks.set("td", bank);
+    await link();
+    bank.pages.push({ added: [tx("t2", "v1", 6, day(1), "BAKERY")] });
+    bank.accounts = [chequing("c1", "6597", 50), card("v1", "9474", 300)];
+    billing.features.clear();
+    plaid.calls.length = 0;
+
+    expect(await syncBanks(USER)).toBe("paused");
+    expect(await (await runCron()).json()).toMatchObject({
+      paused: 1,
+      synced: 0,
+      disconnected: 0,
+    });
+    // Plaid isn't even asked, and the bank stays linked.
+    expect(plaid.calls).toHaveLength(0);
     expect(await expenses()).toHaveLength(1);
-    expect(
-      await rows("select status, access_token_enc from bank_connections"),
-    ).toEqual([{ status: "disconnected", access_token_enc: null }]);
+    expect(await balanceOf(visa)).toBe(20_000);
+    expect(await connections()).toEqual([{ status: "ok", gone: false }]);
+
+    billing.features.set(USER, ["banks_1"]);
+    expect(await syncBanks(USER)).toBe("done");
+    expect(await expenses()).toHaveLength(2);
+    expect(await balanceOf(visa)).toBe(30_000);
   });
 
-  it("keeps the oldest banks after a move to a smaller plan", async () => {
-    for (const i of [1, 2, 3]) {
-      plaid.banks.set(`b${i}`, {
-        ...td([]),
-        institution_id: `ins_${i}`,
-        accounts: [chequing(`a${i}`, null, 1)],
-      });
-      await finishLink(`public-b${i}`);
-      await rows(
-        "update bank_connections set created_at = now() - $1::int * interval '1 day' where item_id = $2",
-        [10 - i, `item-b${i}`],
-      );
-    }
-    billing.features.set(USER, ["banks_1"]);
-    expect(await (await runCron()).json()).toMatchObject({
-      disconnected: 2,
-      synced: 1,
-    });
-    expect([1, 2, 3].map((i) => plaid.banks.get(`b${i}`)?.removed)).toEqual([
-      undefined,
-      true,
-      true,
+  it("keeps importing when Clerk is down", async () => {
+    const bank = td([]);
+    plaid.banks.set("td", bank);
+    await link();
+    bank.pages.push({ added: [tx("t1", "v1", 5, D, "CAFE")] });
+    billing.features.clear();
+    billing.down = true;
+    expect(await (await runCron()).json()).toMatchObject({ synced: 1 });
+    expect(await expenses()).toHaveLength(1);
+  });
+
+  it("disconnects the banks of a deleted account", async () => {
+    plaid.banks.set("td", td([]));
+    await link();
+    billing.deleted.add(USER);
+    expect(await (await runCron()).json()).toMatchObject({ disconnected: 1 });
+    expect(plaid.banks.get("td")?.removed).toBe(true);
+    expect(await connections()).toEqual([
+      { status: "disconnected", gone: true },
     ]);
+  });
+
+  it("pauses the newest banks after a move to a smaller plan", async () => {
+    const old = { ...td([]), accounts: [chequing("c1", "6597", 1)] };
+    const recent = {
+      ...td([]),
+      institution_id: "ins_2",
+      accounts: [card("v1", "9474", 2)],
+    };
+    plaid.banks.set("old", old);
+    plaid.banks.set("recent", recent);
+    await finishLink("public-old");
+    await rows(
+      "update bank_connections set created_at = now() - interval '1 day'",
+    );
+    await finishLink("public-recent");
+    // One saved for each bank but not turned into an expense yet.
+    await rows("update bank_accounts set account_id = null");
+    old.pages.push({ added: [tx("t1", "c1", 5, D, "CAFE")] });
+    recent.pages.push({ added: [tx("t2", "v1", 6, D, "BAKERY")] });
+    await syncBanks(USER);
+    await rows(
+      "update bank_accounts set account_id = case mask when '6597' then $1::uuid else $2::uuid end",
+      [cheq, visa],
+    );
+    recent.pages.push({ added: [tx("t3", "v1", 7, D, "DELI")] });
+
+    billing.features.set(USER, ["banks_1"]);
+    expect(await syncBanks(USER)).toBe("done");
+    expect(await expenses()).toMatchObject([{ description: "CAFE" }]);
+    expect(await connections()).toHaveLength(2);
+    expect(recent).not.toHaveProperty("removed");
+
+    billing.features.set(USER, ["banks_3"]);
+    await syncBanks(USER);
+    expect(await expenses()).toHaveLength(3);
   });
 
   it("refuses the daily job without its secret", async () => {
@@ -609,6 +748,14 @@ describe("webhook", () => {
     expect((await webhook(signed(news))).status).toBe(200);
     await Promise.all(afterTasks);
     expect(await expenses()).toHaveLength(1);
+  });
+
+  it("imports nothing when the plan has no banks", async () => {
+    billing.features.clear();
+    await webhook(signed(news));
+    await Promise.all(afterTasks);
+    expect(await expenses()).toHaveLength(0);
+    expect((await getBankFeed())?.connections).toHaveLength(1);
   });
 
   it("refuses anything not freshly signed by Plaid", async () => {

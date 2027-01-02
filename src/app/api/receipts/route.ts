@@ -12,9 +12,10 @@
  */
 
 import { auth } from "@clerk/nextjs/server";
+import { canReadReceipts } from "@/dal/receipt-reading-access";
 import { claimReceiptScan } from "@/dal/receipt-scans";
 import { claimBlobUpload } from "@/dal/receipt-upload-limits";
-import { readReceiptSafely } from "@/lib/receipt-ai";
+import { NOT_IN_PLAN, readReceiptSafely } from "@/lib/receipt-ai";
 import {
   IMAGE_CONTENT_TYPE,
   isJpeg,
@@ -51,7 +52,11 @@ export async function POST(request: Request) {
   // Counted before anything costs money: a refused scan stores nothing and
   // never reaches the AI. The scan limit first, then the day's storage
   // budget, which every path that stores a file shares.
-  const scanClaim = await claimReceiptScan(userId);
+  // Without a plan that includes reading, the photo is saved but not read.
+  const canRead = await canReadReceipts();
+  const scanClaim = canRead
+    ? await claimReceiptScan(userId)
+    : ({ allowed: true } as const);
   const claim = scanClaim.allowed
     ? await claimBlobUpload(userId, bytes.length)
     : scanClaim;
@@ -79,7 +84,10 @@ export async function POST(request: Request) {
       return false;
     }
   };
-  const [stored, scan] = await Promise.all([store(), readReceiptSafely(bytes)]);
+  const [stored, scan] = await Promise.all([
+    store(),
+    canRead ? readReceiptSafely(bytes) : NOT_IN_PLAN,
+  ]);
 
   if (!stored) {
     return error("That photo couldn't be saved. Try again.", 502);

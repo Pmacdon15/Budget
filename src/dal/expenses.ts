@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { currentUserIdOrThrow, requireUserId } from "@/dal/auth";
+import { findBankExpenseFor } from "@/dal/bank-receipts";
 import { NotFoundError } from "@/dal/errors";
 import { selectAccounts } from "@/db/accounts";
 import {
@@ -10,6 +11,7 @@ import {
   selectExpenseById,
   selectExpensesForExport,
   selectReceiptImage,
+  setExpenseReceipt,
   updateExpenseRow,
 } from "@/db/expenses";
 import {
@@ -107,7 +109,7 @@ export async function createExpense(
       "That receipt photo couldn't be attached. Scan it again.",
     );
   }
-  await insertExpenseLines(userId, base, lines, {
+  const receipt = {
     imagePathname: input.receiptImage,
     merchant: input.receiptMerchant ?? null,
     purchasedOn: input.receiptPurchasedOn ?? null,
@@ -115,7 +117,32 @@ export async function createExpense(
     taxCents: input.receiptTax ?? null,
     totalCents: input.receiptTotal ?? null,
     rawText: input.receiptText ?? null,
-  });
+  };
+
+  // A linked bank may have added this charge already: the receipt goes on that
+  // expense, with what the user confirmed, and nothing is added twice. A split
+  // receipt makes several expenses, so the form warns about those instead.
+  if (!input.splits?.length) {
+    const bank = await findBankExpenseFor(userId, {
+      amountCents,
+      date: input.spentOn,
+      description: input.description,
+      merchant: receipt.merchant,
+      accountId: input.accountId ?? null,
+    });
+    if (bank && (await setExpenseReceipt(userId, bank.id, receipt))) {
+      // The bank's date stays: its balance already counts the charge.
+      await updateExpenseRow(userId, bank.id, {
+        month: monthOfDate(bank.date),
+        spentOn: bank.date,
+        description: input.description,
+        category,
+        amountCents,
+      });
+      return;
+    }
+  }
+  await insertExpenseLines(userId, base, lines, receipt);
 }
 
 /**

@@ -38,7 +38,10 @@ const when = new Intl.DateTimeFormat("en-CA", {
   timeZone: TIME_ZONE,
 });
 
-function statusLine(c: BankConnection) {
+function statusLine(c: BankConnection, paused: boolean) {
+  if (paused) {
+    return "Paused. No new expenses or balances come in on your current plan.";
+  }
   if (c.status === "login_required") {
     return "Your bank wants you to sign in again. Nothing new comes in until you do.";
   }
@@ -119,8 +122,8 @@ export async function BankFeedCard({ month }: { month: Promise<string> }) {
           </div>
         ) : (
           <p className="mt-2 text-sm">
-            Your plan no longer includes linked banks, so these will be
-            disconnected. What was imported stays.{" "}
+            Your plan doesn’t include linked banks, so these are paused. What
+            was imported stays, and they catch up when you’re back on a plan.{" "}
             <Link href="/plans" className="underline underline-offset-4">
               See plans
             </Link>
@@ -128,23 +131,25 @@ export async function BankFeedCard({ month }: { month: Promise<string> }) {
         )}
         {entitled && extra > 0 ? (
           <p className="mt-2 text-sm">
-            Your plan includes {countBanks(limit)}. Disconnect{" "}
-            {countBanks(extra)} of your choice today, or the newest will be
-            disconnected. What was imported stays.
+            Your plan includes {countBanks(limit)}, so the newest{" "}
+            {extra === 1 ? "one is" : `${extra} are`} paused. To use a different
+            bank, disconnect one you don’t need.
           </p>
         ) : null}
       </CardHeader>
       <CardContent className="grid gap-6">
         {syncing ? <RefreshWhileSyncing /> : null}
-        {connections.map((c) => (
+        {connections.map((c, index) => (
           <section key={c.id} className="grid gap-3">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h3 className="font-medium">{c.institutionName}</h3>
-                <p className="text-muted-foreground text-sm">{statusLine(c)}</p>
+                <p className="text-muted-foreground text-sm">
+                  {statusLine(c, index >= limit)}
+                </p>
               </div>
               <div className="flex gap-2">
-                {c.status === "login_required" && entitled ? (
+                {c.status === "login_required" && index < limit ? (
                   <ReconnectButton id={c.id} />
                 ) : null}
                 <DisconnectButton id={c.id} name={c.institutionName} />

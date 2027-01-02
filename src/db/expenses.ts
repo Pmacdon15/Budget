@@ -6,7 +6,7 @@ import { type ReplacedFiles, receiptValues } from "@/db/receipt-files";
 import { accountIdFromRow, cashColumns } from "@/lib/expense-accounts";
 import type { ReceiptDetails } from "@/lib/pending-expenses";
 import { receiptKindOf } from "@/lib/receipt-files";
-import type { Expense, ExpenseExportRow } from "@/lib/types";
+import type { BankRecord, Expense, ExpenseExportRow } from "@/lib/types";
 
 /** Raw SQL for the expenses table. Callers (the DAL) handle auth and rules. */
 
@@ -70,6 +70,7 @@ export const toExpense = (r: Row): Expense => ({
     ? {}
     : { accountId: accountIdFromRow(r.account_id, r.paid_cash) }),
   ...(r.from_bank ? { fromBank: true } : {}),
+  ...(r.bank_record ? { bankRecord: r.bank_record as BankRecord } : {}),
   ...(r.shared_cents === undefined
     ? {}
     : { sharedCents: Number(r.shared_cents) }),
@@ -87,6 +88,16 @@ export async function selectExpensesBetween(
     select id, month, spent_on, description, category, amount_cents, receipt_id,
            unpaid, account_id, paid_cash,
            bank_transaction_id is not null as from_bank,
+           (select jsonb_build_object(
+                     'bank', c.institution_name, 'account', b.name,
+                     'mask', b.mask,
+                     'date', to_char(t.posted_on, 'YYYY-MM-DD'),
+                     'name', t.name, 'merchant', t.merchant,
+                     'amountCents', t.amount_cents)
+            from bank_transactions t
+            join bank_accounts b on b.id = t.bank_account_id
+            join bank_connections c on c.id = b.connection_id
+            where t.id = expenses.bank_transaction_id and expenses.receipt_id is null) as bank_record,
            (select r.image_pathname is not null from receipts r
             where r.id = expenses.receipt_id) as receipt_has_photo,
            (select r.file_kind from receipts r
@@ -147,7 +158,17 @@ export async function selectExpenseById(
 ): Promise<Expense | null> {
   const rows = await db()`
     select id, month, spent_on, description, category, amount_cents, receipt_id,
-           unpaid, paid_on, fixed_item_id, account_id, paid_cash
+           unpaid, paid_on, fixed_item_id, account_id, paid_cash,
+           (select jsonb_build_object(
+                     'bank', c.institution_name, 'account', b.name,
+                     'mask', b.mask,
+                     'date', to_char(t.posted_on, 'YYYY-MM-DD'),
+                     'name', t.name, 'merchant', t.merchant,
+                     'amountCents', t.amount_cents)
+            from bank_transactions t
+            join bank_accounts b on b.id = t.bank_account_id
+            join bank_connections c on c.id = b.connection_id
+            where t.id = expenses.bank_transaction_id and expenses.receipt_id is null) as bank_record
     from expenses
     where id = ${id} and user_id = ${userId}
   `;
@@ -345,6 +366,16 @@ export async function selectExpensesWithStatus(
     select id, month, spent_on, description, category, amount_cents, receipt_id,
            unpaid, fixed_item_id, account_id, paid_cash,
            bank_transaction_id is not null as from_bank,
+           (select jsonb_build_object(
+                     'bank', c.institution_name, 'account', b.name,
+                     'mask', b.mask,
+                     'date', to_char(t.posted_on, 'YYYY-MM-DD'),
+                     'name', t.name, 'merchant', t.merchant,
+                     'amountCents', t.amount_cents)
+            from bank_transactions t
+            join bank_accounts b on b.id = t.bank_account_id
+            join bank_connections c on c.id = b.connection_id
+            where t.id = expenses.bank_transaction_id and expenses.receipt_id is null) as bank_record,
            (select r.image_pathname is not null from receipts r
             where r.id = expenses.receipt_id) as receipt_has_photo,
            (select r.file_kind from receipts r

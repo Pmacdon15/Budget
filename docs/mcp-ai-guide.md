@@ -125,7 +125,7 @@ In Budget, receipts show next to the expense on **Spending**, the item on **Revi
 | Tool | What it does | Changes data? |
 | --- | --- | --- |
 | `list_categories` | The categories Budget uses, with examples of what goes in each (`include_examples: false` for just the names) | No |
-| `list_expenses` | Saved expenses and items waiting for review between two dates (default: the last 31 days), with their ids, the account each was paid from, and whether each is unpaid or has a receipt | No |
+| `list_expenses` | Saved expenses and items waiting for review between two dates (default: the last 31 days), with their ids, the account each was paid from, and whether each is unpaid or has a receipt. A linked bank's charge with no receipt has the bank's own record (`bank_record`) until a real one is attached | No |
 | `list_fixed_bills` | Fixed bills for a month (default: this month), with ids, whether each is marked paid or an estimate, its amount history, when it was last charged, and saved expenses that look like it but aren't linked | No |
 | `find_matching_fixed_bill` | Which fixed bills a charge (`merchant`, `description`, `amount`, `date`) could be, with a score, the amount difference and a suggestion to show the user | No |
 | `add_expense` | Sends a charge to Pending Review: `amount`, `date`, `merchant`, `category`, optional `description`, `source`, `unpaid`, `receipt`, `allow_duplicate`, `fixed_bill_id` (it's that bill's payment), `is_subscription`, `account_id` (the account it was paid from, confirmed with you; needed when you have more than one, otherwise it answers `needs_account`) | Adds to review only |

@@ -56,7 +56,7 @@ export async function handleWebhook(
 
   // A sync already running may have read the bank before this news.
   for (let i = 0; i <= BUSY_RETRIES; i++) {
-    if ((await syncBanks(connection.userId)) === "done") return;
+    if ((await syncBanks(connection.userId)) !== "busy") return;
     await wait(BUSY_WAIT_MS);
   }
 }

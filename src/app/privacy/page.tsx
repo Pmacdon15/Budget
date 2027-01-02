@@ -167,9 +167,11 @@ export default function PrivacyPage() {
             automatically after a day.
           </li>
           <li>
-            Disconnecting a bank on the Accounts page, or ending the plan that
-            includes it, stops Budget’s access and deletes its key. What was
-            already imported stays until you delete it.
+            Disconnecting a bank on the Accounts page stops Budget’s access and
+            deletes its key. What was already imported stays until you delete
+            it. Ending the plan that includes it only pauses it: Budget stops
+            importing but keeps the key, so it can carry on if you come back.
+            Disconnect it to end the access.
           </li>
           <li>
             To have your account and all of its data deleted, email{" "}

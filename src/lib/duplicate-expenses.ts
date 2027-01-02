@@ -22,6 +22,11 @@ export type DuplicateCheck = {
   amountCents: number;
   description: string;
   merchant: string | null;
+  /**
+   * A scanned receipt for one category: it goes on the bank's expense by
+   * itself, so that one is no duplicate. The account picked, when asked.
+   */
+  receipt?: { accountId: string | null };
 };
 
 const dateLabel = new Intl.DateTimeFormat("en-CA", {

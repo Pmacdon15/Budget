@@ -1,5 +1,6 @@
 import "server-only";
 import { revalidateTag } from "next/cache";
+import { bankLimitOf } from "@/dal/bank-feed-access";
 import { selectAccounts, setAccountBalanceIfNewer } from "@/db/accounts";
 import {
   type ConnectionRow,
@@ -91,21 +92,42 @@ export const accountValues = (a: PlaidAccount) => ({
 });
 
 /**
- * Syncs every live bank the user has. "busy" when another sync is running,
+ * Syncs the banks the user's plan covers. "busy" when another sync is running,
  * which may have read the bank before whatever this one was called for.
+ *
+ * The plan is checked here so nothing can sync around it. Banks it doesn't
+ * cover are paused: still linked, but no expenses or balances come in. They
+ * carry on from where they stopped once a plan covers them again. "paused"
+ * when that's all of them. When Clerk can't answer, everything syncs: an
+ * outage shouldn't stop what was paid for.
  */
-export async function syncBanks(userId: string): Promise<"done" | "busy"> {
+export async function syncBanks(
+  userId: string,
+): Promise<"done" | "busy" | "paused"> {
+  const limit = await bankLimitOf(userId);
+  if (limit === 0 || limit === "deleted") return "paused";
   const deadline = Date.now() + TIME_BUDGET_MS;
   const lock = await takeSyncLock(userId);
   if (!lock) return "busy";
   try {
-    for (const connection of await selectLiveConnections(plaidEnvironment(), {
+    const connections = await selectLiveConnections(plaidEnvironment(), {
       userId,
-    })) {
+    });
+    const paused = new Set(
+      limit === "unknown"
+        ? []
+        : connections
+            .toSorted(
+              (a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1),
+            )
+            .slice(limit)
+            .map((c) => c.id),
+    );
+    for (const connection of connections) {
       if (Date.now() > deadline) break;
-      await syncConnection(connection);
+      if (!paused.has(connection.id)) await syncConnection(connection);
     }
-    await importNew(userId, deadline);
+    await importNew(userId, deadline, paused);
   } finally {
     await releaseSyncLock(userId, lock);
     revalidateTag(userDataTag(userId), { expire: 0 });
@@ -192,20 +214,30 @@ const dayBefore = (date: string, days: number) => {
 };
 
 /** Turns saved transactions nothing was done with yet into entries. */
-async function importNew(userId: string, deadline: number): Promise<void> {
+async function importNew(
+  userId: string,
+  deadline: number,
+  paused: ReadonlySet<string>,
+): Promise<void> {
   await markSeenBefore(userId);
-  const transactions = await selectUnhandled(userId);
+  const banks = await selectBankAccounts(userId);
+  // Saved before its bank was paused: it waits with the bank.
+  const pausedAccounts = new Set(
+    banks.filter((b) => paused.has(b.connectionId)).map((b) => b.accountId),
+  );
+  const transactions = (await selectUnhandled(userId)).filter(
+    (t) => !pausedAccounts.has(t.accountId),
+  );
   const first = transactions.reduce<string | null>(
     (min, t) => (min === null || t.date < min ? t.date : min),
     null,
   );
   if (first === null) return;
 
-  const [known, choices, accounts, banks] = await Promise.all([
+  const [known, choices, accounts] = await Promise.all([
     selectUnlinked(userId, dayBefore(first, MATCH_WINDOW_DAYS)),
     selectRecentMerchantChoices(userId, MERCHANT_MEMORY_LIMIT),
     selectAccounts(userId),
-    selectBankAccounts(userId),
   ]);
   const actions = planImport(transactions, {
     ...known,

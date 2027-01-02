@@ -47,6 +47,13 @@ export const UNAVAILABLE: ScanResult = {
   unavailable: true,
 };
 
+/** The user's plan doesn't include reading, so nothing was sent to the AI. */
+export const NOT_IN_PLAN: ScanResult = {
+  recognised: false,
+  fields: {},
+  notInPlan: true,
+};
+
 // The tool's enum takes the stored name; the label in brackets is what the
 // person sees, so the model can match either wording.
 const CATEGORY_GUIDE = CATEGORIES.map((c) =>

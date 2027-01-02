@@ -285,35 +285,31 @@ export async function endConnection(connection: ConnectionRow): Promise<void> {
 }
 
 /**
- * The daily job: catches up on anything a webhook missed, and disconnects the
- * banks a user's plan no longer covers: all of them when it ended or the
- * account was deleted, the newest ones when they moved to a smaller plan.
+ * The daily job: catches up on anything a webhook missed. Banks a plan doesn't
+ * cover are left linked but paused (see syncBanks). Only a deleted account's
+ * banks are disconnected.
  */
 export async function syncEveryone(deadline: number) {
   const byUser = Map.groupBy(
     await selectLiveConnections(plaidEnvironment()),
     (c) => c.userId,
   );
-  const result = { synced: 0, disconnected: 0, failed: 0, left: 0 };
+  const result = { synced: 0, paused: 0, disconnected: 0, failed: 0, left: 0 };
   for (const [userId, connections] of byUser) {
     if (Date.now() > deadline) {
       result.left++;
       continue;
     }
     try {
-      const limit = await bankLimitOf(userId);
-      if (limit !== "unknown") {
-        const extra = connections
-          .toSorted((a, b) => a.createdAt - b.createdAt)
-          .slice(limit === "deleted" ? 0 : limit);
-        for (const c of extra) {
+      if ((await bankLimitOf(userId)) === "deleted") {
+        for (const c of connections) {
           await endConnection(c);
           result.disconnected++;
         }
-        if (extra.length === connections.length) continue;
+        continue;
       }
-      await syncBanks(userId);
-      result.synced++;
+      if ((await syncBanks(userId)) === "paused") result.paused++;
+      else result.synced++;
     } catch (error) {
       console.error("the daily bank sync failed for a user", error);
       result.failed++;

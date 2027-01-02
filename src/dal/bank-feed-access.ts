@@ -20,9 +20,32 @@ const status = (error: unknown) =>
     : undefined;
 
 /**
+ * Every feature on `userId`'s paid plans, for callers with no session. A plan
+ * that was cancelled still counts until the period that was paid for ends.
+ * Throws when Clerk can't answer.
+ */
+export async function paidFeaturesOf(
+  userId: string,
+  now = Date.now(),
+): Promise<Set<string>> {
+  const clerk = await clerkClient();
+  const { subscriptionItems } =
+    await clerk.billing.getUserBillingSubscription(userId);
+  return new Set(
+    subscriptionItems
+      .filter(
+        (item) =>
+          item.status === "active" ||
+          item.status === "past_due" ||
+          (item.status === "canceled" && (item.periodEnd ?? 0) > now),
+      )
+      .flatMap((item) => item.plan?.features?.map((f) => f.slug) ?? []),
+  );
+}
+
+/**
  * The same question for the daily job, which has no session. "unknown" when
- * Clerk couldn't answer: nobody is disconnected over an outage. A plan that
- * was cancelled still counts until the period that was paid for ends.
+ * Clerk couldn't answer: nobody is disconnected over an outage.
  */
 export async function bankLimitOf(
   userId: string,
@@ -35,17 +58,8 @@ export async function bankLimitOf(
     return status(error) === 404 ? "deleted" : "unknown";
   }
   try {
-    const { subscriptionItems } =
-      await clerk.billing.getUserBillingSubscription(userId);
-    const paid = subscriptionItems.filter(
-      (item) =>
-        item.status === "active" ||
-        item.status === "past_due" ||
-        (item.status === "canceled" && (item.periodEnd ?? 0) > now),
-    );
-    return bankLimit((feature) =>
-      paid.some((item) => item.plan?.features?.some((f) => f.slug === feature)),
-    );
+    const features = await paidFeaturesOf(userId, now);
+    return bankLimit((feature) => features.has(feature));
   } catch (error) {
     console.error("reading a subscription from Clerk failed", status(error));
     return "unknown";

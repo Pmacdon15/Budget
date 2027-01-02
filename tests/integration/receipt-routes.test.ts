@@ -5,7 +5,7 @@ import { POST as scan } from "@/app/api/receipts/route";
 import { insertExpenseWithReceipt, selectExpensesBetween } from "@/db/expenses";
 import type * as ReceiptStore from "@/lib/receipt-store";
 import { putReceiptImage } from "@/lib/receipt-store";
-import { signInAs, signOut } from "./../helpers/auth";
+import { billing, signInAs, signOut } from "./../helpers/auth";
 import { rows } from "./../helpers/test-db";
 
 vi.mock("@/lib/receipt-store", async (importOriginal) => ({
@@ -81,6 +81,30 @@ describe("POST /api/receipts", () => {
       "https://api.anthropic.com/v1/messages",
       expect.anything(),
     );
+  });
+
+  it("reads only for a plan with ai_receipts once that's turned on", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-test");
+    vi.stubEnv("RECEIPT_READING_PAID", "1");
+    const fetch = claudeReplies({ merchant: "Costco", total: 113 });
+
+    const without = await upload(JPEG);
+    expect(without.status).toBe(200);
+    expect(await without.json()).toEqual({
+      image: expect.stringMatching(/^receipts\/user_a\//),
+      recognised: false,
+      fields: {},
+      notInPlan: true,
+    });
+    expect(putReceiptImage).toHaveBeenCalledTimes(1);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await rows("select * from receipt_scan_counts")).toHaveLength(0);
+
+    billing.features.set("user_a", ["ai_receipts"]);
+    expect(await (await upload(JPEG)).json()).toMatchObject({
+      recognised: true,
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("still saves the photo when no AI is available", async () => {

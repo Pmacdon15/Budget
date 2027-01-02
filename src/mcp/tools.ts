@@ -1,4 +1,5 @@
 import "server-only";
+import { findBankExpenseFor } from "@/dal/bank-receipts";
 import {
   createBillFromExpenseFor,
   payBillWithExpenseFor,
@@ -7,7 +8,6 @@ import { updateFixedItemFor } from "@/dal/fixed-items";
 import { deleteExpenseWithUndoFor } from "@/dal/undo";
 import { selectAccounts } from "@/db/accounts";
 import { selectBankBalance, upsertBankBalance } from "@/db/bank-balance";
-import { selectExpensesAwaitingReceipt } from "@/db/bank-feed";
 import {
   insertBillPayment,
   selectPaidBillIds,
@@ -40,7 +40,6 @@ import {
 } from "@/db/pending-expenses";
 import { selectReceiptSourceMatch } from "@/db/receipt-files";
 import { type Account, accountTypeLabel } from "@/lib/accounts";
-import { bestMatch, MATCH_WINDOW_DAYS } from "@/lib/bank-feed";
 import {
   type BillMatch,
   cleanKeywords,
@@ -79,6 +78,7 @@ import {
 import type { FixedItem } from "@/lib/types";
 import {
   attachReceiptFor,
+  bankRecordData,
   discardReceiptFiles,
   EMAIL_LABEL,
   friendly,
@@ -226,6 +226,7 @@ export async function listExpenses(
         from_bank: e.fromBank ?? false,
         has_receipt: e.hasReceipt,
         ...(e.hasReceipt ? { receipt_kind: e.receiptKind ?? "details" } : {}),
+        ...(e.bankRecord ? { bank_record: bankRecordData(e.bankRecord) } : {}),
         fixed_bill_id: e.fixedItemId ?? null,
         ...paidFrom(e.accountId),
       })),
@@ -399,20 +400,13 @@ async function addToBankExpense(
   prepared: PreparedReceipt | null,
 ): Promise<ToolResult | null> {
   if (input.unpaid || isCash(input.account_id)) return null;
-  const expense = bestMatch(
-    await selectExpensesAwaitingReceipt(caller.userId, {
-      amountCents,
-      date: input.date,
-      days: MATCH_WINDOW_DAYS,
-      accountId: input.account_id ?? null,
-    }),
-    {
-      amountCents,
-      date: input.date,
-      name: input.description ?? input.merchant,
-      merchant: input.merchant,
-    },
-  );
+  const expense = await findBankExpenseFor(caller.userId, {
+    amountCents,
+    date: input.date,
+    description: input.description ?? input.merchant,
+    merchant: input.merchant,
+    accountId: input.account_id ?? null,
+  });
   if (!expense) return null;
   // That receipt is already on something else: a duplicate, not this charge.
   if (

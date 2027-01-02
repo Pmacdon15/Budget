@@ -1,5 +1,6 @@
 import { Plus, Receipt } from "lucide-react";
 import { Suspense } from "react";
+import { BankRecordButton } from "@/components/bank-record";
 import { CategoryBudgetsCard } from "@/components/budgets/category-budgets-card";
 import { CategoryBreakdownCard } from "@/components/charts/category-breakdown-card";
 import { Delta } from "@/components/delta";
@@ -217,6 +218,11 @@ async function Expenses({
                               )}
                               photoHref={`/api/receipts/${expense.receiptId}/image`}
                               kind={receiptKindOf(expense)}
+                              label={expense.description}
+                            />
+                          ) : expense.bankRecord ? (
+                            <BankRecordButton
+                              record={expense.bankRecord}
                               label={expense.description}
                             />
                           ) : null}

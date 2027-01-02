@@ -25,6 +25,9 @@ export async function checkDuplicateExpense(
       amountCents: parsed.data.amount,
       description: parsed.data.description,
       merchant: parsed.data.receiptMerchant,
+      ...(parsed.data.receiptImage && !parsed.data.splits?.length
+        ? { receipt: { accountId: parsed.data.accountId ?? null } }
+        : {}),
     });
   } catch (error) {
     if (!(error instanceof UnauthorizedError)) console.error(error);

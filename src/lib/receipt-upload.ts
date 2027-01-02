@@ -66,6 +66,8 @@ export type UploadReading = {
   fields: ScannedFields;
   /** The reader couldn't be reached. */
   unavailable?: boolean;
+  /** The user's plan doesn't include AI reading, so it wasn't read. */
+  notInPlan?: boolean;
   /** The scan limit was reached, so it wasn't read. */
   limited?: string;
   /** This kind of file can't be read (a .docx, say). */
