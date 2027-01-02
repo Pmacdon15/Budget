@@ -134,10 +134,9 @@ export function expenseSearchQuery(
   if (min) next.set("min", min);
   const max = values.max?.trim();
   if (max) next.set("max", max);
-  if (values.scope === "all") {
-    next.set("scope", "all");
-  } else if (values.scope === "month" && q) {
-    next.set("scope", "month");
+  // "month" is kept even where it changes nothing yet, so the form shows it.
+  if (values.scope === "all" || values.scope === "month") {
+    next.set("scope", values.scope);
   }
 
   return next.toString();

@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { CategoryBars } from "@/components/charts/category-bars";
+import { usePathname, useRouter } from "next/navigation";
+import { useOptimistic, useTransition } from "react";
+import { CategoryFilterBars } from "@/components/charts/category-filter-bars";
 import {
   Card,
   CardContent,
@@ -10,10 +11,12 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  type BreakdownView,
+  breakdownViewQuery,
+} from "@/lib/schemas/category-filter";
 import type { CategoryTotal } from "@/lib/types";
 import { cn } from "@/lib/utils";
-
-export type BreakdownView = "spending" | "fixed" | "both";
 
 const DESCRIPTIONS: Record<BreakdownView, string> = {
   spending: "Spending only — fixed bills not included.",
@@ -50,18 +53,36 @@ export function categoriesFor(
 /**
  * "By category" with a toggle between spending, fixed bills, or both.
  * `categories` holds both parts for each category (from the month overview).
+ * The view and the clicked bar live in the URL; `view` and `category` are what
+ * the page read from it.
  */
 export function CategoryBreakdownCard({
   categories,
   defaultView = "spending",
+  view: urlView = defaultView,
+  category = null,
   className,
 }: {
   categories: CategoryTotal[];
+  /** The page's own view, left out of the URL. */
   defaultView?: BreakdownView;
+  view?: BreakdownView;
+  category?: string | null;
   className?: string;
 }) {
-  const [view, setView] = useState<BreakdownView>(defaultView);
+  const router = useRouter();
+  const pathname = usePathname();
+  const [, startTransition] = useTransition();
+  const [view, setView] = useOptimistic(urlView);
   const shown = categoriesFor(categories, view);
+
+  const changeView = (next: BreakdownView) => {
+    const qs = breakdownViewQuery(window.location.search, next, defaultView);
+    startTransition(() => {
+      setView(next);
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    });
+  };
 
   return (
     <Card className={cn(className)}>
@@ -70,7 +91,7 @@ export function CategoryBreakdownCard({
         <CardDescription>{DESCRIPTIONS[view]}</CardDescription>
         <Tabs
           value={view}
-          onValueChange={(v) => setView(v as BreakdownView)}
+          onValueChange={(v) => changeView(v as BreakdownView)}
           className="mt-2"
         >
           <TabsList aria-label="Show in chart">
@@ -86,7 +107,11 @@ export function CategoryBreakdownCard({
             {EMPTY[view]}
           </p>
         ) : (
-          <CategoryBars categories={shown} stacked={view === "both"} />
+          <CategoryFilterBars
+            categories={shown}
+            stacked={view === "both"}
+            category={category}
+          />
         )}
       </CardContent>
     </Card>

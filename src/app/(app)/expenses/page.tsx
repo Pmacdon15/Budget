@@ -1,21 +1,21 @@
 import { Plus, Receipt } from "lucide-react";
 import { Suspense } from "react";
-import { BankRecordButton } from "@/components/bank-record";
 import { CategoryBudgetsCard } from "@/components/budgets/category-budgets-card";
 import { CategoryBreakdownCard } from "@/components/charts/category-breakdown-card";
 import { Delta } from "@/components/delta";
 import { EmptyState } from "@/components/empty-state";
-import { ExpenseActions } from "@/components/expense-actions";
 import { FindSubscriptionsDialog } from "@/components/expense-bills/find-subscriptions-dialog";
+import { ExpenseRow } from "@/components/expense-row";
 import { ExpenseSearchForm } from "@/components/expense-search/expense-search-form";
 import {
+  BillMatchesSummary,
   ExpenseSearchSummary,
   NoMatchesRow,
 } from "@/components/expense-search/search-results";
 import { ExportDialog } from "@/components/export-dialog";
+import { FixedItemActions } from "@/components/fixed-item-actions";
 import { ExpenseDialog } from "@/components/forms/expense-dialog";
 import { PageHeader } from "@/components/page-header";
-import { ReceiptLinks, receiptFileHref } from "@/components/receipt-links";
 import { ScanReceiptButton } from "@/components/scan-receipt-button";
 import {
   ActionsSkeleton,
@@ -41,12 +41,15 @@ import {
 } from "@/components/ui/table";
 import { SEARCH_RESULT_LIMIT, searchExpenses } from "@/dal/expense-search";
 import { getMonthOverview } from "@/dal/overview";
-import { expenseCost } from "@/lib/budget";
+import { billShares } from "@/lib/budget";
 import { categoryColor, categoryLabel } from "@/lib/categories";
-import { CASH_LABEL, isCash } from "@/lib/expense-accounts";
 import { formatMoney } from "@/lib/money";
 import { monthLabel } from "@/lib/month";
-import type { ReceiptKind } from "@/lib/receipt-files";
+import {
+  type BreakdownView,
+  billsMatching,
+  breakdownViewFrom,
+} from "@/lib/schemas/category-filter";
 import {
   type ExpenseSearch,
   expenseSearchFrom,
@@ -54,6 +57,7 @@ import {
 } from "@/lib/schemas/expense-search";
 import { monthFrom, type SearchParams } from "@/lib/search-params";
 import { existingBill } from "@/lib/subscription-candidates";
+import type { FixedItem } from "@/lib/types";
 
 export const metadata = { title: "Spending" };
 
@@ -68,6 +72,7 @@ export default function ExpensesPage({
 }) {
   const month = monthFrom(searchParams);
   const search = expenseSearchFrom(searchParams);
+  const view = breakdownViewFrom(searchParams, "spending");
 
   return (
     <>
@@ -109,7 +114,7 @@ export default function ExpensesPage({
       </Suspense>
 
       <Suspense fallback={<SplitCardsSkeleton />}>
-        <Expenses month={month} search={search} />
+        <Expenses month={month} search={search} view={view} />
       </Suspense>
 
       {/* historyMonths matches the list above, so both share one overview read. */}
@@ -121,40 +126,76 @@ export default function ExpensesPage({
 async function Expenses({
   month: monthPromise,
   search: searchPromise,
+  view: viewPromise,
 }: {
   month: Promise<string>;
   search: Promise<ExpenseSearch>;
+  view: Promise<BreakdownView>;
 }) {
-  const [month, search] = await Promise.all([monthPromise, searchPromise]);
+  const [month, search, view] = await Promise.all([
+    monthPromise,
+    searchPromise,
+    viewPromise,
+  ]);
   const searching = isSearching(search);
-  const [{ expenses, current, previous, fixedItems, categories }, matches] =
-    await Promise.all([
-      getMonthOverview(month, 2),
-      searching ? searchExpenses(month, search) : null,
-    ]);
-  const shown = matches ?? expenses;
+  // The list follows the chart's view. Bills belong to one month, so a search
+  // across all months is about expenses only.
+  const listView = search.allMonths ? "spending" : view;
+  const billsOnly = listView === "fixed";
+  const [
+    { expenses, current, previous, fixedItems, categories, income },
+    matches,
+  ] = await Promise.all([
+    getMonthOverview(month, 2),
+    searching && !billsOnly ? searchExpenses(month, search) : null,
+  ]);
+  const shown = billsOnly ? [] : (matches ?? expenses);
+  // Bills count only the user's part of a split, as in the chart.
+  const { bills: splits } = billShares(month, fixedItems, income);
+  const bills = billsMatching(fixedItems, search, listView).map((item) => ({
+    item,
+    cents: splits.get(item.id)?.netCents ?? item.amountCents,
+  }));
+  const chart = (
+    <CategoryBreakdownCard
+      categories={categories}
+      view={view}
+      category={search.category}
+      className="lg:col-span-2"
+    />
+  );
 
   return (
     <>
-      {expenses.length === 0 && !searching ? (
-        <EmptyState
-          icon={Receipt}
-          title={`No spending logged for ${monthLabel(month)}`}
-          description="Groceries, gas, dinners out — scan a receipt or add them as you go and they'll show up in your report."
-        >
-          <ScanReceiptButton month={month} />
-          <ExpenseDialog
-            month={month}
-            trigger={<Button>Add an expense</Button>}
-          />
-        </EmptyState>
+      {expenses.length === 0 && !searching && view === "spending" ? (
+        <div className="grid gap-4">
+          <EmptyState
+            icon={Receipt}
+            title={`No spending logged for ${monthLabel(month)}`}
+            description="Groceries, gas, dinners out — scan a receipt or add them as you go and they'll show up in your report."
+          >
+            <ScanReceiptButton month={month} />
+            <ExpenseDialog
+              month={month}
+              trigger={<Button>Add an expense</Button>}
+            />
+          </EmptyState>
+          {/* Keeps the way to the bills when only they have something. */}
+          {categories.length > 0 ? chart : null}
+        </div>
       ) : (
         <div className="grid gap-4 lg:grid-cols-5">
           <Card className="lg:col-span-3">
             <CardHeader>
-              <CardTitle>{formatMoney(current.variableCents)} spent</CardTitle>
+              <CardTitle>
+                {listView === "fixed"
+                  ? `${formatMoney(current.fixedCents)} in fixed bills`
+                  : listView === "both"
+                    ? `${formatMoney(current.spentCents)} spent and billed`
+                    : `${formatMoney(current.variableCents)} spent`}
+              </CardTitle>
               <CardDescription>
-                {matches ? (
+                {billsOnly ? null : matches ? (
                   <ExpenseSearchSummary
                     matches={matches}
                     month={month}
@@ -172,6 +213,14 @@ async function Expenses({
                     />
                   </>
                 )}
+                {listView === "both" ? <br /> : null}
+                {listView === "spending" ? null : (
+                  <BillMatchesSummary
+                    count={bills.length}
+                    cents={bills.reduce((sum, b) => sum + b.cents, 0)}
+                    month={month}
+                  />
+                )}
               </CardDescription>
             </CardHeader>
             <CardContent className="px-0 sm:px-4">
@@ -187,97 +236,75 @@ async function Expenses({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {shown.length === 0 ? <NoMatchesRow colSpan={4} /> : null}
+                  {shown.length === 0 && bills.length === 0 ? (
+                    <NoMatchesRow colSpan={4} />
+                  ) : null}
+                  {bills.map(({ item, cents }) => (
+                    <BillRow
+                      key={item.id}
+                      item={item}
+                      cents={cents}
+                      month={month}
+                    />
+                  ))}
                   {shown.map((expense) => (
-                    <TableRow key={expense.id}>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <span
-                            className="size-2.5 shrink-0 rounded-full"
-                            style={{
-                              backgroundColor: categoryColor(expense.category),
-                            }}
-                          />
-                          <span className="font-medium">
-                            {expense.description}
-                          </span>
-                          {expense.unpaid ? (
-                            <Badge variant="outline">Not paid yet</Badge>
-                          ) : null}
-                          {isCash(expense.accountId) ? (
-                            <Badge variant="outline">{CASH_LABEL}</Badge>
-                          ) : null}
-                          {expense.fromBank ? (
-                            <Badge variant="outline">Bank</Badge>
-                          ) : null}
-                          {expense.receiptId ? (
-                            <ReceiptLinks
-                              href={receiptFileHref(
-                                expense.receiptId,
-                                receiptKindOf(expense),
-                              )}
-                              photoHref={`/api/receipts/${expense.receiptId}/image`}
-                              kind={receiptKindOf(expense)}
-                              label={expense.description}
-                            />
-                          ) : expense.bankRecord ? (
-                            <BankRecordButton
-                              record={expense.bankRecord}
-                              label={expense.description}
-                            />
-                          ) : null}
-                        </div>
-                        <div className="mt-0.5 text-muted-foreground text-xs tabular-nums">
-                          {expense.spentOn}
-                          <span className="sm:hidden">
-                            {" "}
-                            · {categoryLabel(expense.category)}
-                          </span>
-                        </div>
-                      </TableCell>
-                      <TableCell className="hidden sm:table-cell">
-                        <Badge variant="outline">
-                          {categoryLabel(expense.category)}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right font-medium tabular-nums">
-                        {formatMoney(expenseCost(expense))}
-                        {expense.sharedCents ? (
-                          <div className="font-normal text-muted-foreground text-xs">
-                            of {formatMoney(expense.amountCents)} · split −
-                            {formatMoney(expense.sharedCents)}
-                          </div>
-                        ) : null}
-                      </TableCell>
-                      <TableCell>
-                        <ExpenseActions
-                          expense={expense}
-                          billMatch={existingBill(fixedItems, expense)}
-                        />
-                      </TableCell>
-                    </TableRow>
+                    <ExpenseRow
+                      key={expense.id}
+                      expense={expense}
+                      billMatch={existingBill(fixedItems, expense)}
+                    />
                   ))}
                 </TableBody>
               </Table>
             </CardContent>
           </Card>
-          <CategoryBreakdownCard
-            categories={categories}
-            className="lg:col-span-2"
-          />
+          {chart}
         </div>
       )}
     </>
   );
 }
 
-/** What an expense's receipt shows, for its links. */
-function receiptKindOf(expense: {
-  receiptKind?: ReceiptKind | null;
-  receiptHasPhoto?: boolean;
-}): ReceiptKind {
+/** A fixed bill listed among the expenses. */
+function BillRow({
+  item,
+  cents,
+  month,
+}: {
+  item: FixedItem;
+  cents: number;
+  month: string;
+}) {
   return (
-    expense.receiptKind ??
-    (expense.receiptHasPhoto === false ? "details" : "photo")
+    <TableRow>
+      <TableCell>
+        <div className="flex items-center gap-2">
+          <span
+            className="size-2.5 shrink-0 rounded-full"
+            style={{ backgroundColor: categoryColor(item.category) }}
+          />
+          <span className="font-medium">{item.name}</span>
+          <Badge variant="outline">Fixed bill</Badge>
+        </div>
+        <div className="mt-0.5 text-muted-foreground text-xs tabular-nums">
+          {item.dueDay ? `Due day ${item.dueDay}` : "Every month"}
+          <span className="sm:hidden"> · {categoryLabel(item.category)}</span>
+        </div>
+      </TableCell>
+      <TableCell className="hidden sm:table-cell">
+        <Badge variant="outline">{categoryLabel(item.category)}</Badge>
+      </TableCell>
+      <TableCell className="text-right font-medium tabular-nums">
+        {formatMoney(cents)}
+        {cents !== item.amountCents ? (
+          <div className="font-normal text-muted-foreground text-xs">
+            of {formatMoney(item.amountCents)}
+          </div>
+        ) : null}
+      </TableCell>
+      <TableCell>
+        <FixedItemActions item={item} month={month} />
+      </TableCell>
+    </TableRow>
   );
 }

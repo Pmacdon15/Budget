@@ -31,6 +31,24 @@ export function ExpenseSearchSummary({
   );
 }
 
+/** The same for the fixed bills in the list. */
+export function BillMatchesSummary({
+  count,
+  cents,
+  month,
+}: {
+  count: number;
+  cents: number;
+  month: string;
+}) {
+  return (
+    <>
+      {count} fixed {count === 1 ? "bill" : "bills"} in {monthLabel(month)} ·{" "}
+      <span className="tabular-nums">{formatMoney(cents)}</span>
+    </>
+  );
+}
+
 /** Stands in for the table rows when nothing matches. */
 export function NoMatchesRow({ colSpan }: { colSpan: number }) {
   return (
