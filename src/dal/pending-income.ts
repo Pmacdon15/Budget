@@ -2,6 +2,10 @@ import "server-only";
 import { cache } from "react";
 import { currentUserIdOrThrow, requireUserId } from "@/dal/auth";
 import { ConflictError, NotFoundError } from "@/dal/errors";
+import {
+  saveDepositAsTransfer,
+  selectWithdrawals,
+} from "@/db/deposit-transfers";
 import { selectExpenseById, selectExpensesBetween } from "@/db/expenses";
 import { selectFixedItem } from "@/db/fixed-items";
 import { selectIncomeBetween } from "@/db/income";
@@ -13,12 +17,14 @@ import {
   selectPendingIncomeList,
 } from "@/db/pending-income";
 import { selectRecurringCandidates } from "@/db/recurring-income";
+import { MATCH_WINDOW_DAYS } from "@/lib/bank-feed";
 import type { PendingIncome } from "@/lib/pending-income";
 import { deleteReceiptImage } from "@/lib/receipt-store";
 import {
   matchRecurringIncome,
   type RecurringMatch,
 } from "@/lib/recurring-income";
+import type { TransferSource } from "@/lib/transfer-matching";
 
 /*
  * The Review page's side of income an AI submitted (an e-Transfer someone
@@ -144,6 +150,46 @@ export async function getSplitHistory(from: string, to: string) {
     selectIncomeBetween(userId, from, to),
   ]);
   return { expenses, income };
+}
+
+const shiftDay = (date: string, days: number) => {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+
+/** The withdrawals any of these deposits could have come from. */
+export async function getWithdrawalsFor(
+  deposits: Pick<PendingIncome, "receivedOn" | "amountCents">[],
+) {
+  const userId = await requireUserId();
+  const days = deposits.map((d) => d.receivedOn).sort();
+  const [first, last] = [days[0], days.at(-1)];
+  if (!first || !last) return [];
+  return selectWithdrawals(
+    userId,
+    shiftDay(first, -MATCH_WINDOW_DAYS),
+    shiftDay(last, MATCH_WINDOW_DAYS),
+    deposits.map((d) => d.amountCents),
+  );
+}
+
+/**
+ * Saves the item as money moved from another of the user's accounts, so it's
+ * neither take-home nor, on the other side, spending.
+ */
+export async function approveIncomeAsTransfer(
+  id: string,
+  source: TransferSource,
+) {
+  const userId = await currentUserIdOrThrow();
+  const saved = await saveDepositAsTransfer(userId, id, source);
+  if (!saved) {
+    throw new ConflictError(
+      "That deposit or withdrawal has changed. Refresh and pick again.",
+    );
+  }
+  await Promise.all(saved.unusedFiles.map((p) => deleteReceiptImage(p)));
 }
 
 export async function rejectIncome(id: string) {

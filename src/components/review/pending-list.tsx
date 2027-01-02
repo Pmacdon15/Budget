@@ -9,8 +9,13 @@ import { Card, CardContent } from "@/components/ui/card";
 import { getAccounts, getPendingAccounts } from "@/dal/accounts";
 import { getFixedItems } from "@/dal/fixed-items";
 import { getPendingExpenses } from "@/dal/pending-expenses";
-import { getPendingIncome, getSplitHistory } from "@/dal/pending-income";
 import {
+  getPendingIncome,
+  getSplitHistory,
+  getWithdrawalsFor,
+} from "@/dal/pending-income";
+import {
+  type Account,
   accountSubtitle,
   isDebtType,
   type PendingAccount,
@@ -28,6 +33,11 @@ import {
   splitTargetsIn,
   suggestSplitBill,
 } from "@/lib/split-bills";
+import {
+  suggestTransfers,
+  type Withdrawal,
+  withdrawalsFor,
+} from "@/lib/transfer-matching";
 import type { Expense, FixedItem, IncomeEntry } from "@/lib/types";
 import { PendingAccountActions } from "./pending-account-actions";
 import { PendingActions } from "./pending-actions";
@@ -58,13 +68,20 @@ export async function PendingList({ month }: { month: Promise<string> }) {
   // What a payment could be someone's share of.
   const incomeMonths = income.map((i) => i.receivedOn.slice(0, 7)).sort();
   const [firstMonth, lastMonth] = [incomeMonths[0], incomeMonths.at(-1)];
-  const history =
+  const [history, withdrawals] = await Promise.all([
     firstMonth && lastMonth
-      ? await getSplitHistory(
-          addMonths(firstMonth, -SPLIT_MONTHS_BACK),
-          lastMonth,
-        )
-      : { expenses: [], income: [] };
+      ? getSplitHistory(addMonths(firstMonth, -SPLIT_MONTHS_BACK), lastMonth)
+      : { expenses: [], income: [] },
+    // A transfer needs another account for the money to come from.
+    existing.length > 1 ? getWithdrawalsFor(income) : [],
+  ]);
+  const primaryId = existing.find((a) => a.isPrimary)?.id ?? null;
+  // One that already looks like pay or someone's share isn't a transfer.
+  const transfers = suggestTransfers(
+    income.filter((i) => !i.recurringMatch && !suggestedSplit(i, fixed)),
+    withdrawals,
+    primaryId,
+  );
   // With several accounts, each expense must say which one paid.
   const askAccount = needsAccountChoice(existing);
   const count = items.length + accounts.length + income.length;
@@ -95,6 +112,9 @@ export async function PendingList({ month }: { month: Promise<string> }) {
           item={item}
           fixed={fixed}
           history={history}
+          transferAccounts={transferAccountsFor(item, existing, primaryId)}
+          withdrawals={withdrawalsFor(item, withdrawals, primaryId)}
+          suggestedTransfer={transfers.get(item.id) ?? null}
         />
       ))}
       {items.map((item) => (
@@ -180,28 +200,52 @@ function PendingRow({
   );
 }
 
+/** The split bill whose payer and amount this looks like, if any. */
+const suggestedSplit = (item: PendingIncome, fixed: FixedItem[]) =>
+  suggestSplitBill(
+    splitBillsIn(fixed, item.receivedOn.slice(0, 7)),
+    item.payer,
+    item.label,
+    item.amountCents,
+  );
+
+/** The accounts it could come from: none while Budget can't say where it went. */
+const transferAccountsFor = (
+  item: PendingIncome,
+  accounts: Account[],
+  primaryId: string | null,
+) => {
+  const into = item.accountId ?? primaryId;
+  return into
+    ? accounts
+        .filter((a) => a.id !== into)
+        .map(({ id, name }) => ({ id, name }))
+    : [];
+};
+
 /**
  * Money the user received (an e-Transfer, a deposit), to add to take-home, or
  * to mark as someone's share of a split bill (rent with a roommate) or of any
- * other bill or expense.
+ * other bill or expense, or to record as a transfer from another account.
  */
 function PendingIncomeRow({
   item,
   fixed,
   history,
+  transferAccounts,
+  withdrawals,
+  suggestedTransfer,
 }: {
   item: PendingIncome;
   fixed: FixedItem[];
   history: { expenses: Expense[]; income: IncomeEntry[] };
+  transferAccounts: { id: string; name: string }[];
+  withdrawals: Withdrawal[];
+  suggestedTransfer: Withdrawal | null;
 }) {
   const month = item.receivedOn.slice(0, 7);
   const splitBills = splitBillsIn(fixed, month);
-  const suggested = suggestSplitBill(
-    splitBills,
-    item.payer,
-    item.label,
-    item.amountCents,
-  );
+  const suggested = suggestedSplit(item, fixed);
   const suggestedName = splitBills.find((b) => b.id === suggested)?.name;
   return (
     <Card size="sm" className="has-data-removing:hidden">
@@ -212,6 +256,11 @@ function PendingIncomeRow({
             <Badge variant="secondary">Income</Badge>
             {suggestedName ? (
               <Badge variant="outline">Looks like {suggestedName} split</Badge>
+            ) : null}
+            {suggestedTransfer ? (
+              <Badge variant="outline">
+                Looks like a transfer from {suggestedTransfer.accountName}
+              </Badge>
             ) : null}
             {item.recurringMatch ? (
               <Badge variant="outline">
@@ -261,6 +310,9 @@ function PendingIncomeRow({
               history.income,
               month,
             )}
+            transferAccounts={transferAccounts}
+            withdrawals={withdrawals}
+            suggestedWithdrawalId={suggestedTransfer?.id ?? null}
           />
         </div>
       </CardContent>
