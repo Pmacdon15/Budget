@@ -12,6 +12,8 @@ export type DuplicateExpense = {
   amountCents: number;
   /** True when the saved one came from a scanned receipt. */
   scanned: boolean;
+  /** True when it came from a linked bank. */
+  fromBank?: boolean;
 };
 
 /** What the duplicate check compares; built from the parsed add-expense form. */
@@ -32,6 +34,9 @@ const dateLabel = new Intl.DateTimeFormat("en-CA", {
 /** The warning shown above the form's button, which then reads "Save anyway". */
 export function duplicateWarning(match: DuplicateExpense) {
   const when = dateLabel.format(new Date(`${match.spentOn}T00:00:00Z`));
+  if (match.fromBank && !match.scanned) {
+    return `Your bank already brought this in: ${match.description}, ${formatMoney(match.amountCents)} on ${when}. To keep the receipt, open that expense's menu and choose Add receipt file. Save anyway only if this is a separate purchase.`;
+  }
   const what = match.scanned ? "a scanned receipt" : "an expense";
   return `This looks like ${what} you already saved: ${match.description}, ${formatMoney(match.amountCents)} on ${when}. Save anyway to add it again.`;
 }

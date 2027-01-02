@@ -34,6 +34,7 @@ export const PRIVATE_PATHS = [
   "/fixed",
   "/goals",
   "/income",
+  "/plans",
   "/receipts",
   "/report",
   "/review",

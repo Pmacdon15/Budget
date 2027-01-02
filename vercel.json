@@ -4,6 +4,10 @@
     {
       "path": "/api/cron/receipt-photos",
       "schedule": "17 9 * * *"
+    },
+    {
+      "path": "/api/cron/bank-feed",
+      "schedule": "42 10 * * *"
     }
   ]
 }

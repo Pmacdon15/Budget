@@ -14,6 +14,7 @@ A personal monthly budgeting app — live at **[budget.patmac.ca](https://budget
 - **Bank balance** — your primary chequing account's balance: enter what your account shows (negative is fine when overdrawn), or let your AI set it from a bank alert. Expenses dated on or after that day, added after the balance, come off it, so the card shows what's left in the bank, with a line like "Entered $1,000.00, less $40.00 spent since". Anything dated earlier is already in your bank's number, so it never comes off, even if you add it or approve it from Review afterwards. Editing, deleting or undoing an expense keeps it right, because the debit is worked out from the expenses that exist now, and entering a new balance starts fresh.
 - **Monthly report** — summary vs. last month and your 12-month average, category breakdown, every line item, plus **Print / PDF** and **CSV** export.
 - **AI connector** — an [MCP](https://modelcontextprotocol.io) server at `https://budget.patmac.ca/api/mcp` that Claude, Muse, Gemini or any MCP-capable assistant can connect to. Ask it to go through your email, and it suggests a category for each bill, receipt or order and checks with you, then sends it to **Review**. Nothing counts until you approve it there, where you can also edit or reject it. It can save the bill or receipt email itself (its PDF attachment, a JPEG, or the email when there's no attachment) as the receipt, which you can open and download in Budget, keep an unpaid order off your bank balance until it sees the payment, add fixed bills for clear subscriptions, update a bill's price from the month it changed, tick bills paid (an e-Transfer you sent with the message "rent" ticks off your Rent bill), set your bank balance from a bank alert, and edit or delete an expense when you explicitly ask. See [docs/mcp-ai-guide.md](docs/mcp-ai-guide.md) for how to connect and the rules the assistant follows.
+- **Linked banks** (paid) — link up to five banks through [Plaid](https://plaid.com) on **Accounts**. Charges go straight into your expenses with their fixed bill or a category, balances follow the bank, and payments between your own accounts count as transfers. Only deposits wait on **Review**. A charge already in Budget is linked, not added twice, and a receipt an AI app sends for one (`add_expense`) is attached to it, with the category you confirmed. See [Linked banks](#linked-banks-plaid).
 
 ## Stack
 
@@ -104,6 +105,21 @@ bun install
 bun run db:migrate   # optional locally; build runs it too
 bun dev
 ```
+
+### Linked banks (Plaid)
+
+Hidden until these are set:
+
+| Variable | What |
+| --- | --- |
+| `PLAID_CLIENT_ID`, `PLAID_SECRET` | From the Plaid dashboard. The secret is different for each environment. |
+| `PLAID_ENV` | `production`, or `sandbox` (the default) for Plaid's fake banks. Use sandbox outside production. |
+| `BANK_TOKEN_KEY` | 32 random bytes in hex or base64 (`openssl rand -hex 32`). Encrypts each bank's token. Lose it and every bank has to be linked again. |
+
+- **Who gets it:** anyone whose plan in Clerk Billing has the `bank_feed` feature (`src/dal/bank-feed-access.ts`). Create it on a **user** plan in the Clerk dashboard. People upgrade on `/plans`.
+- **Updates:** Plaid calls `/api/plaid/webhook` (signature checked) when a bank has something new, and a daily cron job catches what was missed. It also disconnects, at Plaid too, the banks of anyone whose plan ended, so they stop being billed.
+- **Code:** `src/lib/bank-feed.ts` decides what each transaction becomes, `src/dal/bank-sync.ts` reads the banks and writes the entries.
+- **Try it in the sandbox:** pick any bank and sign in with `user_good` / `pass_good`.
 
 ## Scripts
 

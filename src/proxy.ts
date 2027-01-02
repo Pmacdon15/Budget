@@ -10,6 +10,8 @@ const isPublicRoute = createRouteMatcher([
   "/mcp",
   // Vercel Cron jobs. Each route checks CRON_SECRET itself.
   "/api/cron/(.*)",
+  // Plaid's webhooks. The route checks their signature itself.
+  "/api/plaid/webhook",
   // The MCP server checks its own OAuth token or API key, and answers 401
   // with a sign-in hint instead of a redirect, which MCP clients need.
   "/api/mcp",

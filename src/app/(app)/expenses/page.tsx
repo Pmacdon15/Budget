@@ -205,6 +205,9 @@ async function Expenses({
                           {isCash(expense.accountId) ? (
                             <Badge variant="outline">{CASH_LABEL}</Badge>
                           ) : null}
+                          {expense.fromBank ? (
+                            <Badge variant="outline">Bank</Badge>
+                          ) : null}
                           {expense.receiptId ? (
                             <ReceiptLinks
                               href={receiptFileHref(

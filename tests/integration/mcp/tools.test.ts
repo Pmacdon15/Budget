@@ -242,6 +242,7 @@ describe("list_expenses", () => {
         category: "Groceries",
         amount: 123.45,
         unpaid: false,
+        from_bank: false,
         has_receipt: false,
         fixed_bill_id: null,
         // No accounts yet: nothing to say it came out of.

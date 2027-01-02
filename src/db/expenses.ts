@@ -69,6 +69,7 @@ export const toExpense = (r: Row): Expense => ({
   ...(r.account_id === undefined
     ? {}
     : { accountId: accountIdFromRow(r.account_id, r.paid_cash) }),
+  ...(r.from_bank ? { fromBank: true } : {}),
 });
 
 export async function selectExpensesBetween(
@@ -82,6 +83,7 @@ export async function selectExpensesBetween(
   const rows = await db()`
     select id, month, spent_on, description, category, amount_cents, receipt_id,
            unpaid, account_id, paid_cash,
+           bank_transaction_id is not null as from_bank,
            (select r.image_pathname is not null from receipts r
             where r.id = expenses.receipt_id) as receipt_has_photo,
            (select r.file_kind from receipts r
@@ -247,7 +249,7 @@ export async function updateExpenseRow(
     update expenses
     set month = ${values.month}, spent_on = ${values.spentOn},
         description = ${values.description}, category = ${values.category},
-        amount_cents = ${values.amountCents},
+        amount_cents = ${values.amountCents}, category_guessed = false,
         account_id = case when ${changeAccount}::boolean
                           then ${paid.accountId}::uuid
                           else account_id end,
@@ -335,6 +337,7 @@ export async function selectExpensesWithStatus(
   const rows = await db()`
     select id, month, spent_on, description, category, amount_cents, receipt_id,
            unpaid, fixed_item_id, account_id, paid_cash,
+           bank_transaction_id is not null as from_bank,
            (select r.image_pathname is not null from receipts r
             where r.id = expenses.receipt_id) as receipt_has_photo,
            (select r.file_kind from receipts r

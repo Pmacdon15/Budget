@@ -7,6 +7,7 @@ import { updateFixedItemFor } from "@/dal/fixed-items";
 import { deleteExpenseWithUndoFor } from "@/dal/undo";
 import { selectAccounts } from "@/db/accounts";
 import { selectBankBalance, upsertBankBalance } from "@/db/bank-balance";
+import { selectExpensesAwaitingReceipt } from "@/db/bank-feed";
 import {
   insertBillPayment,
   selectPaidBillIds,
@@ -16,6 +17,7 @@ import {
   markExpensePaidRow,
   selectExpenseById,
   selectExpensesWithStatus,
+  setExpenseReceipt,
   updateExpenseRow,
 } from "@/db/expenses";
 import {
@@ -38,6 +40,7 @@ import {
 } from "@/db/pending-expenses";
 import { selectReceiptSourceMatch } from "@/db/receipt-files";
 import { type Account, accountTypeLabel } from "@/lib/accounts";
+import { bestMatch, MATCH_WINDOW_DAYS } from "@/lib/bank-feed";
 import {
   type BillMatch,
   cleanKeywords,
@@ -80,6 +83,7 @@ import {
   EMAIL_LABEL,
   friendly,
   labelEmailNote,
+  type PreparedReceipt,
   preparedKind,
   prepareReceipt,
   readSavedReceiptFor,
@@ -219,6 +223,7 @@ export async function listExpenses(
         category: e.category,
         amount: dollars(e.amountCents),
         unpaid: e.unpaid,
+        from_bank: e.fromBank ?? false,
         has_receipt: e.hasReceipt,
         ...(e.hasReceipt ? { receipt_kind: e.receiptKind ?? "details" } : {}),
         fixed_bill_id: e.fixedItemId ?? null,
@@ -261,6 +266,8 @@ async function addExpenseFor(
   const prepared = input.receipt ? prepareReceipt(input.receipt) : null;
 
   if (!input.allow_duplicate) {
+    const added = await addToBankExpense(caller, input, amountCents, prepared);
+    if (added) return added;
     const match =
       (await selectDuplicateMatch(caller.userId, input.date, amountCents)) ??
       (prepared
@@ -374,6 +381,88 @@ async function addExpenseFor(
       has_receipt: receipt !== null,
       receipt_kind: prepared ? preparedKind(prepared) : null,
       fixed_bill_id: fixedItemId,
+      email_label: EMAIL_LABEL,
+    },
+  };
+}
+
+/**
+ * The charge a linked bank already brought in that this is the receipt for.
+ * The bank's expense gets what the user confirmed (description and category)
+ * and the receipt, and nothing goes to Review. Null when there's no such
+ * expense, or it isn't clear which one it is.
+ */
+async function addToBankExpense(
+  caller: McpCaller,
+  input: AddExpenseInput,
+  amountCents: number,
+  prepared: PreparedReceipt | null,
+): Promise<ToolResult | null> {
+  if (input.unpaid || isCash(input.account_id)) return null;
+  const expense = bestMatch(
+    await selectExpensesAwaitingReceipt(caller.userId, {
+      amountCents,
+      date: input.date,
+      days: MATCH_WINDOW_DAYS,
+      accountId: input.account_id ?? null,
+    }),
+    {
+      amountCents,
+      date: input.date,
+      name: input.description ?? input.merchant,
+      merchant: input.merchant,
+    },
+  );
+  if (!expense) return null;
+  // That receipt is already on something else: a duplicate, not this charge.
+  if (
+    prepared &&
+    (await selectReceiptSourceMatch(caller.userId, prepared.source))
+  ) {
+    return null;
+  }
+
+  const receipt = prepared
+    ? await storePreparedReceipt(caller.userId, prepared)
+    : null;
+  if (receipt) {
+    const saved = await setExpenseReceipt(caller.userId, expense.id, receipt);
+    if (!saved) {
+      await discardReceiptFiles([receipt.imagePathname, receipt.filePathname]);
+      return null;
+    }
+    await discardReceiptFiles(saved.replacedFiles);
+  }
+  const description = input.description ?? input.merchant;
+  await updateExpenseRow(caller.userId, expense.id, {
+    month: monthOfDate(expense.date),
+    spentOn: expense.date,
+    description,
+    category: input.category,
+    amountCents,
+  });
+  const notes = [
+    input.fixed_bill_id && !expense.fixedItemId
+      ? "To count it as that fixed bill's payment, call mark_bill_paid with this expense_id."
+      : input.is_subscription === true && !expense.fixedItemId
+        ? "To make it a fixed bill, call convert_expense_to_fixed_bill with this expense_id."
+        : null,
+    prepared ? receiptNote(prepared) : null,
+    labelEmailNote,
+  ].filter(Boolean);
+  return {
+    summary: `The user's bank had already added this charge (${expense.merchant}, ${money(amountCents)} on ${expense.date}${expense.accountName ? `, ${expense.accountName}` : ""}), so ${receipt ? "the receipt was attached to it" : "it was updated"}: ${description} (${input.category}). Nothing was added twice and there's nothing to review. ${notes.join(" ")}`,
+    data: {
+      status: "matched_bank_expense",
+      expense_id: expense.id,
+      date: expense.date,
+      description,
+      category: input.category,
+      amount: dollars(amountCents),
+      account_id: expense.accountId,
+      account_name: expense.accountName,
+      has_receipt: receipt !== null,
+      receipt_kind: prepared ? preparedKind(prepared) : null,
       email_label: EMAIL_LABEL,
     },
   };

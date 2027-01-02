@@ -219,7 +219,11 @@ export async function approvePendingIncome(
       delete from pending_income
       where id = ${id} and user_id = ${userId}
       returning user_id, received_on, to_char(received_on, 'YYYY-MM') as month,
-                label, payer, amount_cents, account_id, source, receipt
+                label, payer, amount_cents, account_id, source, receipt,
+                bank_transaction_id,
+                -- The bank's balance already has it from this moment on.
+                (select b.as_of from bank_transactions b
+                 where b.id = bank_transaction_id) as bank_as_of
     ),
     target_account as (
       select a.id
@@ -259,7 +263,8 @@ export async function approvePendingIncome(
     saved as (
       insert into income (user_id, month, label, amount_cents, received_on,
                           receipt_id, account_id, payer, source,
-                          split_bill_id, recurring_id)
+                          split_bill_id, recurring_id,
+                          bank_transaction_id, created_at)
       select t.user_id, t.month, t.label, t.amount_cents, t.received_on,
              (select id from saved_receipt limit 1),
              (select id from target_account),
@@ -269,7 +274,8 @@ export async function approvePendingIncome(
                select 1 from income i
                where i.user_id = t.user_id and i.month = t.month
                  and i.recurring_id = ${recurringId}::uuid
-             ) then ${recurringId}::uuid end
+             ) then ${recurringId}::uuid end,
+             t.bank_transaction_id, coalesce(t.bank_as_of, now())
       from taken t
       returning id
     )
@@ -287,7 +293,8 @@ export async function approvePendingIncome(
  * deposit's receipt becomes it, and `unusedFiles` lists the copies of the
  * deposit's receipt that weren't kept, for the caller to remove.
  * `created_at` moves to now, as a new entry's would, so the deposit reaches
- * its account's balance. Null, changing nothing, when the item or that entry
+ * its account's balance (or to when the bank reported it, as its balance
+ * already has it). Null, changing nothing, when the item or that entry
  * no longer qualifies.
  */
 export async function approvePendingIncomeInto(
@@ -307,7 +314,10 @@ export async function approvePendingIncomeInto(
       where id = ${id} and user_id = ${userId}
         and exists (select 1 from target)
       returning user_id, received_on, to_char(received_on, 'YYYY-MM') as month,
-                payer, amount_cents, account_id, source, receipt
+                payer, amount_cents, account_id, source, receipt,
+                bank_transaction_id,
+                (select b.as_of from bank_transactions b
+                 where b.id = bank_transaction_id) as bank_as_of
     ),
     target_account as (
       select a.id
@@ -351,7 +361,8 @@ export async function approvePendingIncomeInto(
           receipt_id = coalesce(i.receipt_id,
                                 (select id from saved_receipt limit 1)),
           account_id = (select id from target_account),
-          created_at = now()
+          bank_transaction_id = t.bank_transaction_id,
+          created_at = coalesce(t.bank_as_of, now())
       from taken t
       where i.id = ${incomeId} and i.user_id = ${userId}
       returning i.id

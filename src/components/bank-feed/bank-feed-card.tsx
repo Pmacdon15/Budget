@@ -1,0 +1,193 @@
+import Link from "next/link";
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { getAccounts } from "@/dal/accounts";
+import { getBankFeed } from "@/dal/bank-feed";
+import { isDebtType } from "@/lib/accounts";
+import {
+  type BankConnection,
+  canImport,
+  MAX_BANK_CONNECTIONS,
+  OUTCOME_LABELS,
+} from "@/lib/bank-feed";
+import { formatMoney } from "@/lib/money";
+import { TIME_ZONE } from "@/lib/month";
+import {
+  BankAccountPicker,
+  DisconnectButton,
+  LinkBankButton,
+  ReconnectButton,
+  RefreshWhileSyncing,
+  SyncNowButton,
+} from "./bank-feed-controls";
+
+const when = new Intl.DateTimeFormat("en-CA", {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  timeZone: TIME_ZONE,
+});
+
+function statusLine(c: BankConnection) {
+  if (c.status === "login_required") {
+    return "Your bank wants you to sign in again. Nothing new comes in until you do.";
+  }
+  if (c.status === "error") {
+    return "The last sync didn’t work. Budget tries again by itself.";
+  }
+  if (!c.lastSyncedAt) return "Waiting for the bank’s first transactions.";
+  const updated = c.bankUpdatedAt
+    ? `Up to date as of ${when.format(new Date(c.bankUpdatedAt))}.`
+    : "";
+  return c.historyComplete
+    ? updated
+    : `${updated} Older history is still on its way.`;
+}
+
+/**
+ * Linked banks on the Accounts page. Waits for the URL first, like the page's
+ * other holes. Renders nothing where Plaid isn't set up.
+ */
+export async function BankFeedCard({ month }: { month: Promise<string> }) {
+  await month;
+  const feed = await getBankFeed();
+  if (!feed) return null;
+  const { entitled, connections, activity, syncing } = feed;
+
+  if (!entitled && connections.length === 0) {
+    return (
+      <Card className="mt-4">
+        <CardHeader>
+          <CardTitle>Link your bank</CardTitle>
+          <CardDescription>
+            Your real spending and balances, added by themselves. Receipts you
+            scan or send from an AI app attach to the right charge.
+          </CardDescription>
+        </CardHeader>
+        <CardFooter>
+          <Link href="/plans" className={buttonVariants()}>
+            See plans
+          </Link>
+        </CardFooter>
+      </Card>
+    );
+  }
+
+  const accounts = await getAccounts();
+  return (
+    <Card className="mt-4">
+      <CardHeader>
+        <CardTitle>Linked banks</CardTitle>
+        <CardDescription>
+          {connections.length === 0
+            ? "Charges go straight into your expenses. Receipts attach to them later."
+            : `${connections.length} of ${MAX_BANK_CONNECTIONS} banks linked.`}
+        </CardDescription>
+        {entitled ? (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {connections.length < MAX_BANK_CONNECTIONS ? (
+              <LinkBankButton
+                label={connections.length ? "Link another bank" : undefined}
+              />
+            ) : null}
+            {connections.length > 0 ? (
+              <SyncNowButton syncing={syncing} />
+            ) : null}
+          </div>
+        ) : (
+          <p className="mt-2 text-sm">
+            Your plan no longer includes linked banks, so these will be
+            disconnected. What was imported stays.{" "}
+            <Link href="/plans" className="underline underline-offset-4">
+              See plans
+            </Link>
+          </p>
+        )}
+      </CardHeader>
+      <CardContent className="grid gap-6">
+        {syncing ? <RefreshWhileSyncing /> : null}
+        {connections.map((c) => (
+          <section key={c.id} className="grid gap-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="font-medium">{c.institutionName}</h3>
+                <p className="text-muted-foreground text-sm">{statusLine(c)}</p>
+              </div>
+              <div className="flex gap-2">
+                {c.status === "login_required" && entitled ? (
+                  <ReconnectButton id={c.id} />
+                ) : null}
+                <DisconnectButton id={c.id} name={c.institutionName} />
+              </div>
+            </div>
+            <ul className="grid gap-2">
+              {c.accounts.map((bank) => (
+                <li
+                  key={bank.id}
+                  className="flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="text-sm">
+                    {bank.name}
+                    {bank.mask ? (
+                      <span className="text-muted-foreground">
+                        {" "}
+                        ••{bank.mask}
+                      </span>
+                    ) : null}
+                    {canImport(bank) && !bank.accountId && !bank.ignored ? (
+                      <p className="text-muted-foreground text-xs">
+                        Choose an account to start importing.
+                      </p>
+                    ) : null}
+                  </div>
+                  {canImport(bank) ? (
+                    <BankAccountPicker
+                      bank={bank}
+                      accounts={accounts
+                        .filter(
+                          (a) => isDebtType(a.type) === isDebtType(bank.type),
+                        )
+                        .map((a) => ({ id: a.id, name: a.name }))}
+                    />
+                  ) : (
+                    <Badge variant="outline">Can’t be imported</Badge>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+        {activity.length > 0 ? (
+          <section className="grid gap-2">
+            <h3 className="font-medium">Recent bank activity</h3>
+            <ul className="divide-y text-sm">
+              {activity.map((t) => (
+                <li key={t.id} className="flex justify-between gap-3 py-2">
+                  <div className="min-w-0">
+                    <p className="truncate">{t.label}</p>
+                    <p className="text-muted-foreground text-xs">
+                      {t.date} · {t.accountName} · {OUTCOME_LABELS[t.outcome]}
+                    </p>
+                  </div>
+                  <span className="shrink-0 tabular-nums">
+                    {t.amountCents < 0 ? "+" : ""}
+                    {formatMoney(Math.abs(t.amountCents))}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}

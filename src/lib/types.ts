@@ -65,6 +65,8 @@ export type Expense = {
    * expense saved before accounts). Absent when the query didn't read it.
    */
   accountId?: string | null;
+  /** It came from a linked bank, or was matched to a charge there. */
+  fromBank?: boolean;
 };
 
 /** One expense line in a download, with what was read off its receipt. */

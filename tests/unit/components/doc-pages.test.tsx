@@ -21,7 +21,7 @@ describe("privacy policy page", () => {
       screen.getByRole("heading", { level: 1, name: "Privacy Policy" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Last updated: December 13, 2026"),
+      screen.getByText("Last updated: January 2, 2027"),
     ).toBeInTheDocument();
   });
 

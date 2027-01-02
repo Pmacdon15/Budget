@@ -43,7 +43,7 @@ const TURNSTILE = "https://challenges.cloudflare.com";
 /** Clerk's fraud protection (part of Clerk's own default CSP). */
 const CLERK_PROTECT = "https://*.protect.clerk.com";
 /**
- * Stripe, for Clerk Billing. Budget doesn't use Billing today, but Clerk's
+ * Stripe, for Clerk Billing (the /plans page). Clerk's
  * `<UserProfile />` shows a Billing tab with Stripe Elements whenever it's
  * turned on in the Clerk dashboard: its script and card iframe come from
  * js.stripe.com, 3D Secure and redirect-based payment methods frame
@@ -58,6 +58,13 @@ const STRIPE_SCRIPTS = ["https://js.stripe.com", "https://*.js.stripe.com"];
  * link.com subdomains, and shows images from them (same Stripe guide).
  */
 const STRIPE_LINK = ["https://link.com", "https://*.link.com"];
+/**
+ * Plaid Link, the window where a user signs in to their bank: its script and
+ * frame come from cdn.plaid.com, and it calls the API of the environment it's
+ * in (https://plaid.com/docs/link/web/#csp-directives).
+ */
+const PLAID_CDN = "https://cdn.plaid.com";
+const PLAID_API = ["https://production.plaid.com", "https://sandbox.plaid.com"];
 
 /**
  * The full policy, sent report-only. `clerkOrigin` is the Clerk Frontend API
@@ -80,6 +87,7 @@ export function reportOnlyPolicy(
       TURNSTILE,
       CLERK_PROTECT,
       ...STRIPE_SCRIPTS,
+      PLAID_CDN,
     ].join(" "),
     // Clerk's components and Next inject inline styles.
     "style-src 'self' 'unsafe-inline'",
@@ -97,6 +105,7 @@ export function reportOnlyPolicy(
       "https://img.clerk.com",
       "https://api.stripe.com",
       ...STRIPE_LINK,
+      ...PLAID_API,
     ].join(" "),
     [
       "frame-src 'self'",
@@ -106,6 +115,7 @@ export function reportOnlyPolicy(
       ...STRIPE_SCRIPTS,
       "https://hooks.stripe.com",
       ...STRIPE_LINK,
+      PLAID_CDN,
     ].join(" "),
     // Clerk runs a blob: worker.
     "worker-src 'self' blob:",

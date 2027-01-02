@@ -100,6 +100,7 @@ describe("report-only content security policy", () => {
       "https://*.protect.clerk.com",
       "https://js.stripe.com",
       "https://*.js.stripe.com",
+      "https://cdn.plaid.com",
     ]);
     expect(policy).not.toContain("nonce-");
     expect(policy).not.toContain("'unsafe-eval'");
@@ -159,10 +160,18 @@ describe("report-only content security policy", () => {
     );
   });
 
+  it("allows Plaid's window for linking a bank", () => {
+    const policy = reportOnlyPolicy(clerk);
+    expect(sources(policy, "frame-src")).toContain("https://cdn.plaid.com");
+    expect(sources(policy, "connect-src")).toContain(
+      "https://production.plaid.com",
+    );
+  });
+
   it("leaves Clerk out when no publishable key is configured", () => {
     const policy = reportOnlyPolicy(null, { dev: false });
     expect(directive(policy, "script-src")).toBe(
-      "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://*.protect.clerk.com https://js.stripe.com https://*.js.stripe.com",
+      "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://*.protect.clerk.com https://js.stripe.com https://*.js.stripe.com https://cdn.plaid.com",
     );
     expect(policy).not.toContain("null");
     expect(policy).not.toContain("undefined");

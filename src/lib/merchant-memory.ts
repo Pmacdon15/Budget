@@ -46,6 +46,8 @@ export function merchantKey(name: string | null | undefined): string | null {
 export type MerchantChoice = {
   description: string;
   merchant: string | null;
+  /** What the bank calls the shop, when that isn't what the receipt says. */
+  bankName?: string;
   category: string;
 };
 
@@ -63,7 +65,7 @@ export function buildMerchantMemory(
   const memory: MerchantMemory = {};
   for (const choice of choices) {
     if (!isCategory(choice.category)) continue;
-    for (const name of [choice.merchant, choice.description]) {
+    for (const name of [choice.merchant, choice.bankName, choice.description]) {
       const key = merchantKey(name);
       if (key && !Object.hasOwn(memory, key)) memory[key] = choice.category;
     }
