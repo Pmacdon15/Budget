@@ -13,7 +13,8 @@ export type UndoKind = "expense" | "fixed_item" | "income";
 
 /**
  * Deletes the expense (and its receipt once no other split part uses it) and
- * keeps both for undo. A photo the delete orphaned is recorded, not removed:
+ * keeps both for undo, with the ids of any money sent back for it (the delete
+ * turns that into plain take-home). A photo the delete orphaned is recorded, not removed:
  * it is deleted from storage once the undo window has passed. Returns the undo
  * id, or null when no row matched (missing, or not this user's).
  */
@@ -43,7 +44,12 @@ export async function deleteExpenseKeepingUndo(
     ),
     saved as (
       insert into undo_deletes (user_id, kind, record, receipt, image_pathname)
-      select ${userId}, 'expense', to_jsonb(removed),
+      select ${userId}, 'expense',
+             to_jsonb(removed) || jsonb_build_object('split_income_ids', (
+               select coalesce(jsonb_agg(i.id), '[]'::jsonb) from income i
+               where i.split_expense_id = removed.id
+                 and i.user_id = ${userId}
+             )),
              (select receipt from kept_receipt limit 1),
              (select image_pathname from gone limit 1)
       from removed
@@ -162,6 +168,13 @@ export async function restoreExpense(
       where entry.record->>'user_id' = ${userId}
       on conflict (id) do nothing
       returning id
+    ),
+    relinked as (
+      update income i set split_expense_id = restored.id
+      from restored, entry
+      where i.user_id = ${userId}
+        and i.split_expense_id is null and i.split_bill_id is null
+        and entry.record->'split_income_ids' ? i.id::text
     )
     select id from restored
   `;
@@ -237,6 +250,23 @@ export async function restoreIncome(
               and r.user_id = ${userId}
           ) then '{}'::jsonb
           else '{"receipt_id": null}'::jsonb
+        end
+        -- And the bill or expense it was a share of.
+        || case
+          when entry.record->>'split_bill_id' is null or exists (
+            select 1 from fixed_items f
+            where f.id::text = entry.record->>'split_bill_id'
+              and f.user_id = ${userId}
+          ) then '{}'::jsonb
+          else '{"split_bill_id": null}'::jsonb
+        end
+        || case
+          when entry.record->>'split_expense_id' is null or exists (
+            select 1 from expenses e
+            where e.id::text = entry.record->>'split_expense_id'
+              and e.user_id = ${userId}
+          ) then '{}'::jsonb
+          else '{"split_expense_id": null}'::jsonb
         end
       )).*
       from entry

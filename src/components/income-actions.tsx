@@ -19,8 +19,8 @@ export function IncomeActions({ entry }: { entry: IncomeEntry }) {
         <IncomeDialog month={entry.month} entry={entry} trigger={trigger} />
       )}
       extra={
-        // A split bill's share pays a bill down: it has no pay stub.
-        entry.splitBillId
+        // Someone's share of a bill or expense has no pay stub.
+        entry.splitBillId || entry.splitExpense
           ? undefined
           : {
               label: entry.receiptId ? "Replace pay stub" : "Add pay stub",

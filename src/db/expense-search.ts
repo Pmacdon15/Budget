@@ -34,7 +34,11 @@ export async function selectMatchingExpenses(
            (select r.image_pathname is not null from receipts r
             where r.id = e.receipt_id) as receipt_has_photo,
            (select r.file_kind from receipts r
-            where r.id = e.receipt_id) as receipt_kind
+            where r.id = e.receipt_id) as receipt_kind,
+           least(e.amount_cents, coalesce((
+             select sum(i.amount_cents) from income i
+             where i.split_expense_id = e.id and i.user_id = e.user_id
+           ), 0)) as shared_cents
     from expenses e
     left join receipts r on r.id = e.receipt_id
     where e.user_id = ${userId}

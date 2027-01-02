@@ -35,6 +35,15 @@ const toIncomeEntry = (r: Row): IncomeEntry => ({
       })
     : null,
   splitBillId: r.split_bill_id ?? null,
+  ...(r.split_expense_id == null
+    ? {}
+    : {
+        splitExpense: {
+          id: String(r.split_expense_id),
+          description: String(r.split_expense_description),
+          cents: Number(r.split_expense_cents),
+        },
+      }),
 });
 
 export async function selectIncomeBetween(
@@ -47,9 +56,19 @@ export async function selectIncomeBetween(
   cacheLife("minutes");
   const rows = await db()`
     select i.id, i.month, i.label, i.amount_cents, i.received_on, i.payer,
-           i.split_bill_id, r.id as receipt_id, r.file_kind, r.image_pathname
+           i.split_bill_id, r.id as receipt_id, r.file_kind, r.image_pathname,
+           e.id as split_expense_id, e.description as split_expense_description,
+           -- What the expense still cost after shares recorded before this one.
+           greatest(0, least(i.amount_cents, e.amount_cents - coalesce((
+             select sum(x.amount_cents) from income x
+             where x.split_expense_id = e.id and x.user_id = i.user_id
+               and (x.created_at, x.id) < (i.created_at, i.id)
+           ), 0))) as split_expense_cents
     from income i
     left join receipts r on r.id = i.receipt_id and r.user_id = i.user_id
+    -- An expense that now pays a fixed bill counts as the bill, not by itself.
+    left join expenses e on e.id = i.split_expense_id
+                        and e.user_id = i.user_id and e.fixed_item_id is null
     where i.user_id = ${userId} and i.month between ${from} and ${to}
     order by i.month desc, i.received_on desc nulls last, i.created_at desc
   `;

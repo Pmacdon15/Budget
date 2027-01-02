@@ -2,7 +2,9 @@ import "server-only";
 import { cache } from "react";
 import { currentUserIdOrThrow, requireUserId } from "@/dal/auth";
 import { ConflictError, NotFoundError } from "@/dal/errors";
+import { selectExpenseById, selectExpensesBetween } from "@/db/expenses";
 import { selectFixedItem } from "@/db/fixed-items";
+import { selectIncomeBetween } from "@/db/income";
 import {
   approvePendingIncome,
   approvePendingIncomeInto,
@@ -64,7 +66,8 @@ const GONE = "That item was already handled. Refresh to see what's left.";
 
 /**
  * Saves the item as take-home, or, with `splitBillId`, as someone's share of
- * that split bill, which lowers the bill instead.
+ * that bill, which lowers the bill instead. The bill needn't be set up as
+ * split: someone can chip in once for any bill.
  */
 export async function approveIncome(id: string, splitBillId?: string | null) {
   const userId = await currentUserIdOrThrow();
@@ -72,11 +75,6 @@ export async function approveIncome(id: string, splitBillId?: string | null) {
   if (splitBillId) {
     const bill = await selectFixedItem(userId, splitBillId);
     if (!bill) throw new NotFoundError("That bill no longer exists.");
-    if (!bill.isSplit) {
-      throw new ConflictError(
-        `${bill.name} isn't split. Turn on splitting for it on the Fixed bills page first.`,
-      );
-    }
     series = bill.seriesId ?? bill.id;
   }
   if (series) {
@@ -105,6 +103,37 @@ export async function approveIncome(id: string, splitBillId?: string | null) {
   if (!(await approvePendingIncome(userId, id, null, match?.recurringId))) {
     throw new NotFoundError(GONE);
   }
+}
+
+/**
+ * Saves the item as money sent back for one of the user's expenses, which
+ * then costs only the rest.
+ */
+export async function approveIncomeForExpense(id: string, expenseId: string) {
+  const userId = await currentUserIdOrThrow();
+  const expense = await selectExpenseById(userId, expenseId);
+  if (!expense) throw new NotFoundError("That expense no longer exists.");
+  if (expense.fixedItemId) {
+    throw new ConflictError(
+      `${expense.description} paid a fixed bill. Split the bill instead.`,
+    );
+  }
+  if (!(await approvePendingIncome(userId, id, null, null, expense.id))) {
+    throw new NotFoundError(GONE);
+  }
+}
+
+/**
+ * The expenses a payment could be someone's share of, and the money already
+ * received, `from` to `to` (months).
+ */
+export async function getSplitHistory(from: string, to: string) {
+  const userId = await requireUserId();
+  const [expenses, income] = await Promise.all([
+    selectExpensesBetween(userId, from, to),
+    selectIncomeBetween(userId, from, to),
+  ]);
+  return { expenses, income };
 }
 
 export async function rejectIncome(id: string) {
