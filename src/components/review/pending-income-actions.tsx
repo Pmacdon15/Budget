@@ -12,27 +12,32 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { PendingIncome } from "@/lib/pending-income";
-import type { SplitBillOption } from "@/lib/split-bills";
+import type { SplitBillOption, SplitTarget } from "@/lib/split-bills";
 import {
   useApprovePendingIncome,
   useRejectPendingIncome,
 } from "@/mutations/pending-income";
+import { SplitPaymentDialog } from "./split-payment-dialog";
 
 /**
  * Approve adds it to take-home; Reject throws it away. With split bills (rent
  * shared with a roommate), it can instead be marked as that bill's split: the
  * other person's share, which lowers the bill rather than counting as income.
+ * Any other bill or a recent expense can be picked for a one-off share.
  */
 export function PendingIncomeActions({
   item,
   splitBills = [],
   suggestedBillId = null,
+  splitTargets = [],
 }: {
   item: PendingIncome;
   /** The user's split bills active in the item's month. */
   splitBills?: SplitBillOption[];
   /** The split bill whose payer this looks like, to put first. */
   suggestedBillId?: string | null;
+  /** Other bills and recent expenses it could be a one-off share of. */
+  splitTargets?: SplitTarget[];
 }) {
   const approve = useApprovePendingIncome();
   // Hides the row the moment it's approved (its card has
@@ -49,6 +54,18 @@ export function PendingIncomeActions({
       { id: item.id, splitBillId: bill.id },
       {
         onSuccess: () => toast.success(`Marked as ${bill.name} split`),
+        onError: restore,
+      },
+    );
+  };
+  const splitWith = (target: SplitTarget) => {
+    setRemoving(true);
+    approve.mutate(
+      target.kind === "bill"
+        ? { id: item.id, splitBillId: target.id }
+        : { id: item.id, splitExpenseId: target.id },
+      {
+        onSuccess: () => toast.success(`Marked as ${target.name} split`),
         onError: restore,
       },
     );
@@ -111,6 +128,25 @@ export function PendingIncomeActions({
               ))}
           </DropdownMenuContent>
         </DropdownMenu>
+      ) : null}
+      {splitTargets.length > 0 ? (
+        <SplitPaymentDialog
+          payment={item}
+          targets={splitTargets}
+          disabled={approve.isPending}
+          onSplit={splitWith}
+          trigger={
+            <Button size="sm" variant="outline" disabled={approve.isPending}>
+              {splitBills.length > 0 ? (
+                "Other split…"
+              ) : (
+                <>
+                  <Split /> Split…
+                </>
+              )}
+            </Button>
+          }
+        />
       ) : null}
       <Button
         size="sm"

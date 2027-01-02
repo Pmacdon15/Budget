@@ -69,6 +69,9 @@ export const toExpense = (r: Row): Expense => ({
   ...(r.account_id === undefined
     ? {}
     : { accountId: accountIdFromRow(r.account_id, r.paid_cash) }),
+  ...(r.shared_cents === undefined
+    ? {}
+    : { sharedCents: Number(r.shared_cents) }),
 });
 
 export async function selectExpensesBetween(
@@ -85,7 +88,11 @@ export async function selectExpensesBetween(
            (select r.image_pathname is not null from receipts r
             where r.id = expenses.receipt_id) as receipt_has_photo,
            (select r.file_kind from receipts r
-            where r.id = expenses.receipt_id) as receipt_kind
+            where r.id = expenses.receipt_id) as receipt_kind,
+           least(expenses.amount_cents, coalesce((
+             select sum(i.amount_cents) from income i
+             where i.split_expense_id = expenses.id and i.user_id = expenses.user_id
+           ), 0)) as shared_cents
     from expenses
     where user_id = ${userId} and month between ${from} and ${to}
       -- Paid a fixed bill: the bill already counts for its month.

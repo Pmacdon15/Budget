@@ -9,7 +9,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { getAccounts, getPendingAccounts } from "@/dal/accounts";
 import { getFixedItems } from "@/dal/fixed-items";
 import { getPendingExpenses } from "@/dal/pending-expenses";
-import { getPendingIncome } from "@/dal/pending-income";
+import { getPendingIncome, getSplitHistory } from "@/dal/pending-income";
 import {
   accountSubtitle,
   isDebtType,
@@ -19,10 +19,16 @@ import {
 import { categoryLabel } from "@/lib/categories";
 import { CASH, needsAccountChoice } from "@/lib/expense-accounts";
 import { formatMoney } from "@/lib/money";
+import { addMonths } from "@/lib/month";
 import type { PendingExpense } from "@/lib/pending-expenses";
 import type { PendingIncome } from "@/lib/pending-income";
-import { splitBillsIn, suggestSplitBill } from "@/lib/split-bills";
-import type { FixedItem } from "@/lib/types";
+import {
+  SPLIT_MONTHS_BACK,
+  splitBillsIn,
+  splitTargetsIn,
+  suggestSplitBill,
+} from "@/lib/split-bills";
+import type { Expense, FixedItem, IncomeEntry } from "@/lib/types";
 import { PendingAccountActions } from "./pending-account-actions";
 import { PendingActions } from "./pending-actions";
 import { PendingIncomeActions } from "./pending-income-actions";
@@ -49,6 +55,16 @@ export async function PendingList({ month }: { month: Promise<string> }) {
     getAccounts(),
     getFixedItems(),
   ]);
+  // What a payment could be someone's share of.
+  const incomeMonths = income.map((i) => i.receivedOn.slice(0, 7)).sort();
+  const [firstMonth, lastMonth] = [incomeMonths[0], incomeMonths.at(-1)];
+  const history =
+    firstMonth && lastMonth
+      ? await getSplitHistory(
+          addMonths(firstMonth, -SPLIT_MONTHS_BACK),
+          lastMonth,
+        )
+      : { expenses: [], income: [] };
   // With several accounts, each expense must say which one paid.
   const askAccount = needsAccountChoice(existing);
   const count = items.length + accounts.length + income.length;
@@ -74,7 +90,12 @@ export async function PendingList({ month }: { month: Promise<string> }) {
         <PendingAccountRow key={account.id} item={account} />
       ))}
       {income.map((item) => (
-        <PendingIncomeRow key={item.id} item={item} fixed={fixed} />
+        <PendingIncomeRow
+          key={item.id}
+          item={item}
+          fixed={fixed}
+          history={history}
+        />
       ))}
       {items.map((item) => (
         <PendingRow key={item.id} item={item} askAccount={askAccount} />
@@ -161,16 +182,20 @@ function PendingRow({
 
 /**
  * Money the user received (an e-Transfer, a deposit), to add to take-home, or
- * to mark as someone's share of a split bill (rent with a roommate).
+ * to mark as someone's share of a split bill (rent with a roommate) or of any
+ * other bill or expense.
  */
 function PendingIncomeRow({
   item,
   fixed,
+  history,
 }: {
   item: PendingIncome;
   fixed: FixedItem[];
+  history: { expenses: Expense[]; income: IncomeEntry[] };
 }) {
-  const splitBills = splitBillsIn(fixed, item.receivedOn.slice(0, 7));
+  const month = item.receivedOn.slice(0, 7);
+  const splitBills = splitBillsIn(fixed, month);
   const suggested = suggestSplitBill(
     splitBills,
     item.payer,
@@ -230,6 +255,12 @@ function PendingIncomeRow({
             item={item}
             splitBills={splitBills}
             suggestedBillId={suggested}
+            splitTargets={splitTargetsIn(
+              fixed,
+              history.expenses,
+              history.income,
+              month,
+            )}
           />
         </div>
       </CardContent>

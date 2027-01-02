@@ -46,6 +46,7 @@ import { isTakeHomeNudgeDismissed } from "@/dal/nudges";
 import { getMonthOverview } from "@/dal/overview";
 import { getRecurringIncomeForMonth } from "@/dal/recurring-income";
 import { billsIncomeBase } from "@/lib/bills-share";
+import { expenseCost } from "@/lib/budget";
 import { categoryColor, categoryLabel } from "@/lib/categories";
 import { formatMoney, formatPercent } from "@/lib/money";
 import { monthLabel } from "@/lib/month";
@@ -611,7 +612,7 @@ async function RecentSpending({ month }: MonthProp) {
             </div>
           </div>
           <span className="ml-auto tabular-nums">
-            {formatMoney(expense.amountCents)}
+            {formatMoney(expenseCost(expense))}
           </span>
         </li>
       ))}

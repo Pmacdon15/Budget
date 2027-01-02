@@ -25,6 +25,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { getMonthOverview } from "@/dal/overview";
+import { expenseCost } from "@/lib/budget";
 import { categoryColor, categoryLabel } from "@/lib/categories";
 import { formatMoney, formatPercent } from "@/lib/money";
 import { monthLabel } from "@/lib/month";
@@ -347,8 +348,14 @@ async function Report({ month: monthPromise }: { month: Promise<string> }) {
               rows={income.map((i) => ({
                 id: i.id,
                 name: i.label,
-                detail: i.receivedOn ?? "",
-                amount: i.amountCents,
+                detail: [
+                  i.receivedOn,
+                  i.splitExpense &&
+                    `${formatMoney(i.splitExpense.cents)} of ${formatMoney(i.amountCents)} split ${i.splitExpense.description}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+                amount: i.amountCents - (i.splitExpense?.cents ?? 0),
               }))}
             />
             <LineItems
@@ -374,8 +381,8 @@ async function Report({ month: monthPromise }: { month: Promise<string> }) {
             rows={expenses.map((e) => ({
               id: e.id,
               name: e.description,
-              detail: `${e.spentOn} · ${categoryLabel(e.category)}`,
-              amount: e.amountCents,
+              detail: `${e.spentOn} · ${categoryLabel(e.category)}${e.sharedCents ? ` · split, of ${formatMoney(e.amountCents)}` : ""}`,
+              amount: expenseCost(e),
             }))}
           />
         </div>

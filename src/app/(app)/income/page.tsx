@@ -323,6 +323,13 @@ async function Deposits({ month }: MonthProp) {
                   {billName(entry.splitBillId)} split
                 </Badge>
               ) : null}
+              {entry.splitExpense ? (
+                <Badge variant="outline" className="max-w-40">
+                  <span className="truncate">
+                    {entry.splitExpense.description} split
+                  </span>
+                </Badge>
+              ) : null}
             </div>
             <div className="text-muted-foreground text-xs">
               {entry.receivedOn ?? "No date"}

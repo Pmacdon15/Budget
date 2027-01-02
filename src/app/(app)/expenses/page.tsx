@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/table";
 import { SEARCH_RESULT_LIMIT, searchExpenses } from "@/dal/expense-search";
 import { getMonthOverview } from "@/dal/overview";
+import { expenseCost } from "@/lib/budget";
 import { categoryColor, categoryLabel } from "@/lib/categories";
 import { CASH_LABEL, isCash } from "@/lib/expense-accounts";
 import { formatMoney } from "@/lib/money";
@@ -231,7 +232,13 @@ async function Expenses({
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right font-medium tabular-nums">
-                        {formatMoney(expense.amountCents)}
+                        {formatMoney(expenseCost(expense))}
+                        {expense.sharedCents ? (
+                          <div className="font-normal text-muted-foreground text-xs">
+                            of {formatMoney(expense.amountCents)} · split −
+                            {formatMoney(expense.sharedCents)}
+                          </div>
+                        ) : null}
                       </TableCell>
                       <TableCell>
                         <ExpenseActions

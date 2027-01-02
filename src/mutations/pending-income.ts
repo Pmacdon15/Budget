@@ -3,14 +3,16 @@
 import { useMutation } from "@tanstack/react-query";
 import {
   approvePendingIncome,
+  approvePendingIncomeForExpense,
   rejectPendingIncome,
 } from "@/actions/pending-income";
 import { type ActionError, unwrap } from "@/mutations/action-error";
 
-/** The item's id, or the id and the split bill it is a share of. */
+/** The item's id, or the id and the bill or expense it is a share of. */
 export type ApproveIncomeVariables =
   | string
-  | { id: string; splitBillId: string };
+  | { id: string; splitBillId: string }
+  | { id: string; splitExpenseId: string };
 
 export function useApprovePendingIncome() {
   return useMutation<void, ActionError, ApproveIncomeVariables>({
@@ -19,7 +21,12 @@ export function useApprovePendingIncome() {
       unwrap(
         typeof variables === "string"
           ? await approvePendingIncome(variables)
-          : await approvePendingIncome(variables.id, variables.splitBillId),
+          : "splitExpenseId" in variables
+            ? await approvePendingIncomeForExpense(
+                variables.id,
+                variables.splitExpenseId,
+              )
+            : await approvePendingIncome(variables.id, variables.splitBillId),
       ),
   });
 }
