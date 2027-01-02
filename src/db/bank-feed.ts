@@ -195,6 +195,9 @@ export async function markDisconnected(id: string): Promise<void> {
 }
 
 /** The user's live connections with their accounts, for the Accounts page. */
+/** The error_code of a bank that still works, but that Plaid can't reach now. */
+const NOT_RESPONDING = "NOT_RESPONDING";
+
 export async function selectConnections(
   userId: string,
   environment: string,
@@ -202,7 +205,7 @@ export async function selectConnections(
   const [connections, accounts] = await Promise.all([
     db()`
       select id, institution_name, status, history_complete, last_synced_at,
-             bank_updated_at, statements
+             bank_updated_at, statements, error_code
       from bank_connections
       where user_id = ${userId} and environment = ${environment}
         and status <> 'disconnected'
@@ -226,6 +229,7 @@ export async function selectConnections(
     lastSyncedAt: iso(c.last_synced_at),
     bankUpdatedAt: iso(c.bank_updated_at),
     statements: c.statements ?? null,
+    notResponding: c.error_code === NOT_RESPONDING,
     accounts: accounts
       .filter((a) => a.connection_id === c.id)
       .map(toLinkedAccount),
@@ -377,6 +381,7 @@ export async function saveSync(
     cursor: string | null;
     historyComplete: boolean;
     bankUpdatedAt: string;
+    notResponding: boolean;
   },
 ): Promise<void> {
   await db().transaction((sql) => [
@@ -412,7 +417,8 @@ export async function saveSync(
       set sync_cursor = ${values.cursor},
           history_complete = history_complete or ${values.historyComplete},
           bank_updated_at = ${values.bankUpdatedAt}::timestamptz,
-          last_synced_at = now(), status = 'ok', error_code = null
+          last_synced_at = now(), status = 'ok',
+          error_code = ${values.notResponding ? NOT_RESPONDING : null}
       where id = ${connection.id} and status <> 'disconnected'
     `,
   ]);

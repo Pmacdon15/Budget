@@ -168,6 +168,40 @@ describe("card statements from the bank", () => {
   });
 });
 
+describe("a bank that isn't answering", () => {
+  it("is said so, and isn't asked for statements until it answers", async () => {
+    addBank([latest]);
+    const bank = plaid.banks.get("td");
+    if (!bank) throw new Error("no bank");
+    const pages = bank.pages;
+    Object.assign(bank, {
+      updatedAt: null,
+      failedAt: new Date().toISOString(),
+      notReady: true,
+      pages: [],
+    });
+    await link();
+    expect((await getBankFeed())?.connections[0]).toMatchObject({
+      status: "ok",
+      notResponding: true,
+      historyComplete: false,
+    });
+    expect(plaid.called("/liabilities/get")).toHaveLength(0);
+
+    Object.assign(bank, {
+      updatedAt: new Date(Date.now() + 1000).toISOString(),
+      notReady: false,
+      pages,
+    });
+    await syncBanks(USER);
+    expect((await getBankFeed())?.connections[0]).toMatchObject({
+      notResponding: false,
+      historyComplete: true,
+    });
+    expect(await statements()).toHaveLength(1);
+  });
+});
+
 describe("monthly statements", () => {
   beforeEach(async () => {
     addBank([]);

@@ -30,7 +30,11 @@ export type FakeTransaction = {
 type Bank = {
   institution_id: string;
   institution_name: string;
-  updatedAt: string;
+  updatedAt: string | null;
+  /** When Plaid last failed to reach the bank. */
+  failedAt?: string;
+  /** The bank hasn't sent its history yet. */
+  notReady?: boolean;
   accounts: FakeAccount[];
   /** Each /transactions/sync page after the cursor "n". */
   pages: {
@@ -90,7 +94,12 @@ function answer(path: string, body: Record<string, unknown>): Response {
         institution_id: bank.institution_id,
         institution_name: bank.institution_name,
       },
-      status: { transactions: { last_successful_update: bank.updatedAt } },
+      status: {
+        transactions: {
+          last_successful_update: bank.updatedAt,
+          last_failed_update: bank.failedAt ?? null,
+        },
+      },
     });
   }
   if (path === "/accounts/get") return ok({ accounts: bank.accounts });
@@ -109,7 +118,9 @@ function answer(path: string, body: Record<string, unknown>): Response {
       removed: page?.removed ?? [],
       next_cursor: String(Math.min(at + 1, bank.pages.length)),
       has_more: at + 1 < bank.pages.length,
-      transactions_update_status: "HISTORICAL_UPDATE_COMPLETE",
+      transactions_update_status: bank.notReady
+        ? "NOT_READY"
+        : "HISTORICAL_UPDATE_COMPLETE",
     });
   }
   throw new Error(`Unexpected Plaid call: ${path}`);

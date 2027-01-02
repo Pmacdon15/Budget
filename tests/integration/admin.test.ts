@@ -1,4 +1,6 @@
+import { clerkClient } from "@clerk/nextjs/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { isAdmin } from "@/dal/admin";
 import { bankLimitOf, currentBankLimit } from "@/dal/bank-feed-access";
 import {
   canReadReceipts,
@@ -40,6 +42,20 @@ describe("ADMIN_EMAILS", () => {
     expect(await access("user_b")).toEqual(NOTHING);
     signOut();
     expect(await currentBankLimit()).toBe(0);
+  });
+
+  it("lets Next.js end a prerender instead of calling it a Clerk failure", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const stop = Object.assign(new Error("prerender ended"), {
+      digest: "HANGING_PROMISE_REJECTION",
+    });
+    const clerk = await clerkClient();
+    vi.mocked(clerkClient).mockResolvedValueOnce({
+      ...clerk,
+      users: { ...clerk.users, getUser: () => Promise.reject(stop) },
+    } as never);
+    await expect(isAdmin("user_a")).rejects.toBe(stop);
+    expect(logged).not.toHaveBeenCalled();
   });
 
   it("works while billing is off or down", async () => {

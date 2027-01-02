@@ -140,12 +140,19 @@ export async function syncBanks(
             .slice(limit)
             .map((c) => c.id),
     );
+    const ready: ConnectionRow[] = [];
     for (const connection of connections) {
       if (Date.now() > deadline) break;
-      if (!paused.has(connection.id)) await syncConnection(connection);
+      if (paused.has(connection.id)) continue;
+      if (await syncConnection(connection)) ready.push(connection);
     }
     await importNew(userId, deadline, paused);
     await addKnownIncome(userId, deadline);
+    // Last: a bank can take a minute to answer, or not answer at all.
+    for (const connection of ready) {
+      if (Date.now() > deadline) break;
+      await recordCardStatements(connection);
+    }
   } finally {
     await releaseSyncLock(userId, lock);
     revalidateTag(userDataTag(userId), { expire: 0 });
@@ -153,8 +160,11 @@ export async function syncBanks(
   return "done";
 }
 
-/** Saves what one bank reports. A failure is shown on that bank only. */
-async function syncConnection(connection: ConnectionRow): Promise<void> {
+/**
+ * Saves what one bank reports. A failure is shown on that bank only. True when
+ * the bank is answering and has sent its history.
+ */
+async function syncConnection(connection: ConnectionRow): Promise<boolean> {
   try {
     const token = decryptToken(connection.tokenEnc, connection.itemId);
     // Its time first: whatever arrives while reading is then newer than it.
@@ -180,19 +190,26 @@ async function syncConnection(connection: ConnectionRow): Promise<void> {
       cursor: sync.cursor,
       historyComplete: sync.historyComplete,
       bankUpdatedAt,
+      notResponding: item.notResponding,
     });
+    if (item.notResponding) {
+      console.warn(`Plaid can't reach ${connection.institutionName} right now`);
+    }
     await applyBalances(connection, bankUpdatedAt);
-    await recordCardStatements(connection, token);
 
     const url = webhookUrl();
     if (url && url !== connection.webhookUrl) {
       await setWebhook(token, url);
       await setConnectionWebhook(connection.id, url);
     }
+    return sync.historyComplete && !item.notResponding;
   } catch (error) {
     const code = error instanceof PlaidError ? error.code : "SYNC_FAILED";
-    if (code === "PRODUCT_NOT_READY") return;
-    if (GONE_CODES.has(code)) return markDisconnected(connection.id);
+    if (code === "PRODUCT_NOT_READY") return false;
+    if (GONE_CODES.has(code)) {
+      await markDisconnected(connection.id);
+      return false;
+    }
     if (code !== "ITEM_LOGIN_REQUIRED") {
       console.error(`syncing bank connection ${connection.id} failed`, error);
     }
@@ -201,6 +218,7 @@ async function syncConnection(connection: ConnectionRow): Promise<void> {
       code === "ITEM_LOGIN_REQUIRED" ? "login_required" : "error",
       code,
     );
+    return false;
   }
 }
 
@@ -241,7 +259,7 @@ const SAME_STATEMENT_DAYS = 3;
  * Records each credit card's latest statement: balance, due date and minimum
  * payment. Never fails the sync, as the transactions matter more.
  */
-async function recordCardStatements(connection: ConnectionRow, token: string) {
+async function recordCardStatements(connection: ConnectionRow) {
   const { userId } = connection;
   if (connection.statements === "consent") return;
   if (connection.statements === "unavailable") return;
@@ -256,7 +274,7 @@ async function recordCardStatements(connection: ConnectionRow, token: string) {
   if (cards.length === 0) return;
   try {
     const [latest, recorded] = await Promise.all([
-      getCardStatements(token),
+      getCardStatements(decryptToken(connection.tokenEnc, connection.itemId)),
       selectStatements(userId),
     ]);
     for (const s of latest) {

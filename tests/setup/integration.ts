@@ -75,7 +75,11 @@ vi.mock("@clerk/nextjs", async (importOriginal) => ({
 
 vi.mock("next/navigation", async () => {
   const { RedirectError } = await import("../helpers/auth");
+  const { unstable_rethrow } = await import(
+    "next/dist/client/components/unstable-rethrow"
+  );
   return {
+    unstable_rethrow,
     redirect: vi.fn((url: string) => {
       throw new RedirectError(url);
     }),
